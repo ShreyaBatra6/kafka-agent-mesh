@@ -99,3 +99,41 @@ class Investigation(Event):
     model: str = Field(description="provider/model that produced the findings")
     alert: Alert  # parent embedded: the policy agent needs no lookups
     created_at: AwareDatetime
+
+
+class Verdict(StrEnum):
+    BLOCK = "BLOCK"  # decline, freeze the card, notify the customer
+    REVIEW = "REVIEW"  # hold for a human analyst to verify with the customer
+    ALLOW = "ALLOW"  # approve, no action
+
+
+class PolicyCitation(BaseModel):
+    """A policy section a decision relies on. Title and heading are copied from
+    the retrieved section by code, so a citation can't quote invented text."""
+
+    model_config = ConfigDict(frozen=True)
+
+    section_id: str  # "POL-002 §2"
+    title: str
+    heading: str
+
+
+class Decision(Event):
+    """Final verdict on an alert. Topic: `decisions`, key: `customer_id`.
+
+    The full chain (decision -> investigation -> alert -> transactions) is
+    embedded, so this one event is a complete audit record.
+    """
+
+    decision_id: str  # deterministic: derived from investigation_id
+    alert_id: str
+    customer_id: str
+    verdict: Verdict
+    justification: str
+    citations: list[PolicyCitation]
+    guardrails: list[str] = Field(
+        description="deterministic corrections applied to the LLM's draft, empty if none"
+    )
+    model: str
+    investigation: Investigation
+    created_at: AwareDatetime
