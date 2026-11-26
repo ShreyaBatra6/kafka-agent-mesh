@@ -1,7 +1,9 @@
 """API tests: a pre-filled ReadModel and a fake probe, no Kafka needed."""
 
+from datetime import timedelta
+
 import pytest
-from factories import make_alert, make_dead_letter, make_decision
+from factories import T0, make_alert, make_dead_letter, make_decision
 from fastapi.testclient import TestClient
 
 from agent_mesh import topics
@@ -79,6 +81,20 @@ def test_decisions_newest_first_with_explanations(model):
 def test_decisions_can_be_filtered_by_verdict(model):
     body = client(model).get("/decisions", params={"verdict": "BLOCK"}).json()
     assert [d["verdict"] for d in body] == ["BLOCK"]
+
+
+def test_lists_are_in_time_order_not_arrival_order():
+    # Events from different partitions arrive interleaved.
+    model = ReadModel()
+    late, early = make_alert(1, at=T0 + timedelta(minutes=5)), make_alert(2, at=T0)
+    model.add_alert(late)
+    model.add_alert(early)
+    model.add_decision(make_decision(late, Verdict.BLOCK))
+    model.add_decision(make_decision(early, Verdict.ALLOW))
+    body = client(model)
+
+    assert [a["customer_id"] for a in body.get("/alerts").json()] == ["cust_0001", "cust_0002"]
+    assert [d["verdict"] for d in body.get("/decisions").json()] == ["BLOCK", "ALLOW"]
 
 
 def test_alerts_show_pipeline_status(model):

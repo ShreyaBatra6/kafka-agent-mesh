@@ -111,7 +111,10 @@ class ReadModel:
 
     def alerts(self, limit: int) -> list[AlertSummary]:
         with self._lock:
-            newest = list(self._alerts.values())[-limit:][::-1]
+            # Sorted by time, not arrival: events from different partitions
+            # arrive interleaved, so arrival order is not chronological.
+            newest = sorted(self._alerts.values(), key=lambda a: a.created_at, reverse=True)
+            newest = newest[:limit]
             return [
                 AlertSummary(
                     alert_id=a.alert_id,
@@ -127,8 +130,9 @@ class ReadModel:
 
     def decisions(self, limit: int, verdict: Verdict | None = None) -> list[DecisionSummary]:
         with self._lock:
-            newest = [d for d in reversed(self._decisions.values()) if verdict in (None, d.verdict)]
-            return [_summarize(d) for d in newest[:limit]]
+            newest = sorted(self._decisions.values(), key=lambda d: d.created_at, reverse=True)
+            matching = [d for d in newest if verdict in (None, d.verdict)]
+            return [_summarize(d) for d in matching[:limit]]
 
     def dead_letters(self, limit: int) -> list[DeadLetter]:
         with self._lock:
