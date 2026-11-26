@@ -45,10 +45,20 @@ def describe(settings: Settings) -> str:
 
 def get_chat_model(settings: Settings) -> BaseChatModel:
     model, temperature = model_name(settings), settings.llm_temperature
+    timeout = settings.llm_timeout_seconds
+    # max_retries=0 everywhere: SDKs retry silently by default (Groq turned
+    # one rate-limited call into a 150 s mystery). Two retry layers multiply
+    # attempts and hide what is happening, so all retrying lives in one
+    # logged, configurable policy: reliability.call_with_retries.
     match settings.llm_provider:
         case "ollama":
             chat = _load("langchain_ollama", "ChatOllama", extra=None)
-            return chat(model=model, base_url=settings.ollama_base_url, temperature=temperature)
+            return chat(
+                model=model,
+                base_url=settings.ollama_base_url,
+                temperature=temperature,
+                client_kwargs={"timeout": timeout},
+            )
         case "groq":
             chat = _load("langchain_groq", "ChatGroq", extra="groq")
             key = _require(settings.groq_api_key, "GROQ_API_KEY")
@@ -56,15 +66,34 @@ def get_chat_model(settings: Settings) -> BaseChatModel:
             # with fewer tokens and no loss of quality on our alerts, which
             # matters with the free tier's tokens-per-minute limit.
             effort = "low" if model.startswith("openai/gpt-oss") else None
-            return chat(model=model, api_key=key, temperature=temperature, reasoning_effort=effort)
+            return chat(
+                model=model,
+                api_key=key,
+                temperature=temperature,
+                reasoning_effort=effort,
+                max_retries=0,
+                request_timeout=timeout,
+            )
         case "gemini":
             chat = _load("langchain_google_genai", "ChatGoogleGenerativeAI", extra="gemini")
             key = _require(settings.google_api_key, "GOOGLE_API_KEY")
-            return chat(model=model, google_api_key=key, temperature=temperature)
+            return chat(
+                model=model,
+                google_api_key=key,
+                temperature=temperature,
+                max_retries=0,
+                timeout=timeout,
+            )
         case "anthropic":
             chat = _load("langchain_anthropic", "ChatAnthropic", extra="anthropic")
             key = _require(settings.anthropic_api_key, "ANTHROPIC_API_KEY")
-            return chat(model=model, api_key=key, temperature=temperature)
+            return chat(
+                model=model,
+                api_key=key,
+                temperature=temperature,
+                max_retries=0,
+                timeout=timeout,
+            )
     raise ValueError(f"unknown LLM provider {settings.llm_provider!r}")
 
 

@@ -137,3 +137,22 @@ class Decision(Event):
     model: str
     investigation: Investigation
     created_at: AwareDatetime
+
+
+class DeadLetter(Event):
+    """A message a service could not process. Topic: `dlq`, key: the original key.
+
+    Carries everything needed to investigate and replay it: where it came
+    from, who failed, why, and the original bytes.
+    """
+
+    source_topic: str
+    source_partition: int
+    source_offset: int
+    failed_service: str
+    error_type: str
+    error_message: str
+    attempts: int
+    original_key: str | None
+    original_value: str  # raw text: a poison message may not even be valid JSON
+    failed_at: AwareDatetime
