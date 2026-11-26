@@ -10,9 +10,20 @@ Every message on every topic is one of these models, serialised as JSON.
 Each schema is added in the stage that first produces it.
 """
 
+import uuid
 from enum import StrEnum
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
+
+
+def derived_id(kind: str, source_id: str) -> str:
+    """Deterministic ID for an event derived from another one.
+
+    Same source -> same ID, even after a crash and replay. A random uuid4
+    would give a replayed event a *new* ID, and no downstream deduplication
+    could ever recognise it as a duplicate.
+    """
+    return str(uuid.uuid5(uuid.NAMESPACE_URL, f"kafka-agent-mesh/{kind}/{source_id}"))
 
 
 class Event(BaseModel):

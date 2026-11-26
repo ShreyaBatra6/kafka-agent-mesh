@@ -9,12 +9,11 @@ transactions to the same partition, so exactly one detector instance sees
 all of them, in order, even with several instances running.
 """
 
-import uuid
 from collections import defaultdict, deque
 from datetime import UTC, datetime, timedelta
 
 from agent_mesh.detector.rules import RULES, RuleConfig
-from agent_mesh.schemas import Alert, RuleName, Transaction
+from agent_mesh.schemas import Alert, RuleName, Transaction, derived_id
 
 # Per-customer history size: enough for a stable median and any burst,
 # while memory stays capped at (customers x 30) transactions.
@@ -28,12 +27,8 @@ COOLDOWN = timedelta(minutes=10)
 
 
 def alert_id_for(transaction_id: str) -> str:
-    """Same transaction -> same alert_id, even after a crash and replay.
-
-    A random uuid4 would give a replayed transaction a *new* ID, and no
-    downstream deduplication could ever recognise it as a duplicate.
-    """
-    return str(uuid.uuid5(uuid.NAMESPACE_URL, f"kafka-agent-mesh/alert/{transaction_id}"))
+    """Same transaction -> same alert_id, even after a crash and replay."""
+    return derived_id("alert", transaction_id)
 
 
 class DetectionEngine:
