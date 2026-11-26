@@ -17,7 +17,7 @@ endif
 export MSYS_NO_PATHCONV := 1
 
 .DEFAULT_GOAL := help
-.PHONY: help up down reset logs topics install test lint fmt producer inject
+.PHONY: help up down reset logs topics install test lint fmt producer inject detector
 
 help: ## List available commands
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-8s %s\n", $$1, $$2}'
@@ -60,3 +60,6 @@ producer: ## Stream transactions to Kafka (Ctrl+C to stop)
 
 inject: ## Play one fraud pattern: make inject PATTERN=velocity_burst [CUSTOMER=cust_0042]
 	$(VENV_PY) -m agent_mesh.producer inject $(PATTERN) $(if $(CUSTOMER),--customer $(CUSTOMER))
+
+detector: ## Consume transactions, apply rules, publish alerts (Ctrl+C to stop)
+	$(VENV_PY) -m agent_mesh.detector
