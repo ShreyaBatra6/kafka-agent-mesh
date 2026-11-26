@@ -33,9 +33,27 @@ def test_mix_and_labels():
 def test_each_scenario_has_its_own_eval_customer_and_baseline():
     customers = [s.customer_id for s in SCENARIOS]
     assert len(set(customers)) == len(customers)
-    assert all(c.startswith("eval_") for c in customers)
+    assert all(c.startswith("eval_run_") for c in customers)
     assert all(len(s.history) >= 24 for s in SCENARIOS)
     assert all(s.history[-1].timestamp < s.transactions[0].timestamp for s in SCENARIOS)
+
+
+def test_customer_ids_differ_between_runs():
+    # Reused IDs would hit the detector's cooldown from the previous run.
+    def ids(run_id):
+        return {
+            s.customer_id
+            for s in build_scenarios(
+                per_fraud_kind=1,
+                per_negative_kind=1,
+                normal=1,
+                start=START,
+                spacing=timedelta(seconds=30),
+                run_id=run_id,
+            )
+        }
+
+    assert not ids("a") & ids("b")
 
 
 @pytest.mark.parametrize("kind", [*FRAUD_KINDS, *HARD_NEGATIVE_KINDS])

@@ -96,16 +96,22 @@ def build_scenarios(
     normal: int,
     start: datetime,
     spacing: timedelta,
+    run_id: str = "run",
     seed: int = 2026,
 ) -> list[Scenario]:
     """Scenarios interleaved by kind and spaced `spacing` apart, so the agents
-    see a realistic trickle rather than one burst."""
+    see a realistic trickle rather than one burst.
+
+    Customer IDs include `run_id` (eval_<run>_0000): reusing IDs across runs
+    would hit the detector's cooldown from the previous run and mix two runs'
+    baselines in the investigator's history.
+    """
     rng = random.Random(seed)
     kinds = [k for _ in range(per_fraud_kind) for k in FRAUD_KINDS]
     kinds += [k for _ in range(per_negative_kind) for k in HARD_NEGATIVE_KINDS]
     kinds += ["normal"] * normal
     rng.shuffle(kinds)
-    customers = make_customers(len(kinds), seed, prefix="eval")
+    customers = make_customers(len(kinds), seed, prefix=f"eval_{run_id}")
 
     scenarios = []
     for i, (kind, customer) in enumerate(zip(kinds, customers, strict=True)):

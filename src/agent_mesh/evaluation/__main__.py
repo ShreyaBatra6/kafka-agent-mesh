@@ -89,6 +89,7 @@ def main() -> None:
         normal=args.normal,
         start=started + timedelta(seconds=10),
         spacing=timedelta(seconds=args.spacing),
+        run_id=started.strftime("%m%d%H%M"),
     )
     collected = Collected()
     view = TopicView(
