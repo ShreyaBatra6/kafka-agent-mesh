@@ -19,7 +19,7 @@ endif
 export MSYS_NO_PATHCONV := 1
 
 .DEFAULT_GOAL := help
-.PHONY: help up down reset logs topics install test lint fmt producer inject detector investigator
+.PHONY: help up down reset logs topics install test test-slow lint fmt producer inject detector investigator ingest policy
 
 help: ## List available commands
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-8s %s\n", $$1, $$2}'
@@ -46,8 +46,11 @@ install: ## Create .venv and install the project (EXTRAS=dev,groq for Groq)
 	$(VENV_PY) -m pip install --upgrade pip
 	$(VENV_PY) -m pip install -e ".[$(EXTRAS)]"
 
-test: ## Run unit tests
+test: ## Run unit tests (fast, no network)
 	$(VENV_PY) -m pytest
+
+test-slow: ## Run retrieval-quality tests with real embeddings
+	$(VENV_PY) -m pytest -m slow
 
 lint: ## Check lint and formatting (what CI runs)
 	$(VENV_PY) -m ruff check .
@@ -68,3 +71,9 @@ detector: ## Consume transactions, apply rules, publish alerts (Ctrl+C to stop)
 
 investigator: ## LLM agent: alerts -> investigations (Ctrl+C to stop)
 	$(VENV_PY) -m agent_mesh.investigator
+
+ingest: ## (Re)build the policy index from policies/*.md
+	$(VENV_PY) -m agent_mesh.policy ingest
+
+policy: ## LLM + RAG: investigations -> decisions (Ctrl+C to stop)
+	$(VENV_PY) -m agent_mesh.policy
