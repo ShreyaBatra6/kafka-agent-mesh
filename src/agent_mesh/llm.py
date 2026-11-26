@@ -20,6 +20,18 @@ DEFAULT_MODELS = {
 }
 
 
+# How to ask each provider for schema-shaped output. json_schema makes the
+# provider constrain output to the schema itself. Function calling instead
+# disguises the schema as a tool, and some open models get the tool name wrong
+# (gpt-oss on Groq called 'findings' instead of 'Findings' and was rejected).
+STRUCTURED_OUTPUT_METHOD = {
+    "ollama": "json_schema",
+    "groq": "json_schema",
+    "gemini": "json_schema",
+    "anthropic": "function_calling",
+}
+
+
 def model_name(settings: Settings) -> str:
     return settings.llm_model or DEFAULT_MODELS[settings.llm_provider]
 
@@ -38,7 +50,11 @@ def get_chat_model(settings: Settings) -> BaseChatModel:
         case "groq":
             chat = _load("langchain_groq", "ChatGroq", extra="groq")
             key = _require(settings.groq_api_key, "GROQ_API_KEY")
-            return chat(model=model, api_key=key, temperature=temperature)
+            # gpt-oss models "think" before answering. Low effort was ~3x faster
+            # with fewer tokens and no loss of quality on our alerts, which
+            # matters with the free tier's tokens-per-minute limit.
+            effort = "low" if model.startswith("openai/gpt-oss") else None
+            return chat(model=model, api_key=key, temperature=temperature, reasoning_effort=effort)
         case "gemini":
             chat = _load("langchain_google_genai", "ChatGoogleGenerativeAI", extra="gemini")
             key = _require(settings.google_api_key, "GOOGLE_API_KEY")
