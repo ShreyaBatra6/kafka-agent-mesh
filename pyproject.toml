@@ -1,0 +1,36 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "kafka-agent-mesh"
+version = "0.1.0"
+description = "Event-driven multi-agent fraud investigation over Kafka"
+requires-python = ">=3.11"
+dependencies = [
+    "confluent-kafka>=2.16",   # librdkafka-based client: idempotent producer, manual commits, admin API
+    "pydantic>=2.14",          # message schemas
+    "pydantic-settings>=2.16", # typed config from .env
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=9.2",
+    "ruff>=0.17",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/agent_mesh"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+# pycodestyle, pyflakes, import sorting, pyupgrade, bugbear, simplify
+select = ["E", "F", "I", "UP", "B", "SIM"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["integration: needs a running Kafka broker (make up)"]
+addopts = "-m 'not integration'"
