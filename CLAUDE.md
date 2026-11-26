@@ -73,7 +73,11 @@ src/agent_mesh/
                  service.py (run/inject loops), __main__.py (CLI)
   detector/      rules.py (pure rules + RuleConfig thresholds), engine.py (per-customer
                  windows, cooldown, alert creation), service.py (consume -> engine -> publish)
-  investigator/ policy/ api/ dashboard/
+  investigator/  history.py (view of `transactions`: assign() ALL partitions from the start,
+                 no group, no commits; reports when caught up), tools.py (profile + recent
+                 transactions; signals computed in code), prompts.py, graph.py (LangGraph:
+                 investigate <-> tools, budget 3, then conclude -> Findings), service.py
+  policy/ api/ dashboard/
 policies/        markdown policy docs (POL-001..)
 eval/            precision/recall + latency script
 tests/           unit tests; tests/integration needs a running Kafka
@@ -95,6 +99,29 @@ data/            gitignored runtime data (Chroma, SQLite), always rebuildable
 - Detector rules use event time (transaction timestamps), never the wall clock.
   The detector cooldown must be at least as long as the longest rule window,
   or the same evidence fires the rule twice.
+
+### LLM agents
+- The LLM fills only judgment fields (e.g. `Findings`). IDs, timestamps,
+  provenance and embedded parents are set by code.
+- Compute signals in code (tools return "NEW device never seen in the baseline")
+  and let the LLM interpret them. Never make it do set comparisons or arithmetic
+  over raw rows. Baselines exclude the suspicious window itself.
+- Risk is calibrated by how many independent signals agree. Amount-only
+  anomalies score 0.4-0.7 by design (indistinguishable from a genuine big
+  purchase, so a human should verify). Don't tune prompts to one test case.
+- LLM steps are injected into `build_graph`, so tests use scripted fakes. A
+  fake must return a fresh message on every call, because LangGraph's
+  `add_messages` replaces messages that share an ID instead of appending.
+- Structured-output settings per provider live in `llm.STRUCTURED_OUTPUT`.
+  For Groq it's json_schema with strict=True: function calling made gpt-oss
+  misname the tool, and non-strict json_schema once dropped required fields.
+- Docstrings and field descriptions of LLM-facing Pydantic models are sent to
+  the model. Write them as instructions; developer notes go in comments.
+- Output is not deterministic even at temperature 0 (reasoning models). Check
+  prompt changes with repeated runs, not one.
+- Groq free tier (as of 2026-11): 8K tokens/min, 1,000 requests/day. One
+  investigation is ~3.5-4.5K tokens, so at most ~2 per minute. Keep the alert
+  rate low for live demos (PRODUCER_RATE=2) and use Ollama for long runs.
 - Config goes through `config.py` (pydantic-settings). Don't scatter `os.environ`.
 - Rule and window logic are pure functions, so they're easy to unit test.
 - Comments explain *why*, not what. Only add an abstraction once it's needed twice.
@@ -114,11 +141,13 @@ make down     stop Kafka, keep data
 make reset    stop Kafka and delete all data, then start fresh
 make logs     follow container logs
 make topics   describe all topics
-make install  create .venv (PYTHON="py -V:Astral/CPython3.11.17" on this machine)
+make install  create .venv (PYTHON="py -V:Astral/CPython3.11.17" on this machine;
+              EXTRAS=dev,groq to include the Groq provider)
 make test / make lint / make fmt
 make producer                                   stream transactions
 make inject PATTERN=velocity_burst [CUSTOMER=cust_0042]
 make detector                                   transactions -> alerts
+make investigator                               alerts -> investigations (LLM)
 ```
 
 ## Windows gotchas
@@ -140,7 +169,7 @@ make detector                                   transactions -> alerts
 1. Infrastructure: Kafka KRaft, topic script, Makefile — **done**
 2. Transaction producer with injectable fraud patterns — **done**
 3. Detector service (rules + per-customer window) + unit tests — **done**
-4. Investigator agent (LangGraph + history tools)
+4. Investigator agent (LangGraph + history tools) — **done**
 5. Policy agent (LangGraph + RAG over Chroma)
 6. Reliability: retries, DLQ, idempotency, manual commits, structured logs
 7. FastAPI + Streamlit dashboard
