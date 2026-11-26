@@ -19,7 +19,7 @@ endif
 export MSYS_NO_PATHCONV := 1
 
 .DEFAULT_GOAL := help
-.PHONY: help up down reset logs topics install test test-slow lint fmt producer inject detector investigator ingest policy
+.PHONY: help up down reset logs topics install test test-slow lint fmt producer inject detector investigator ingest policy dlq dlq-replay
 
 help: ## List available commands
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-8s %s\n", $$1, $$2}'
@@ -77,3 +77,9 @@ ingest: ## (Re)build the policy index from policies/*.md
 
 policy: ## LLM + RAG: investigations -> decisions (Ctrl+C to stop)
 	$(VENV_PY) -m agent_mesh.policy
+
+dlq: ## Summarise the dead-letter queue
+	$(VENV_PY) -m agent_mesh.dlq
+
+dlq-replay: ## Re-publish dead letters to their source topics (after fixing the cause)
+	$(VENV_PY) -m agent_mesh.dlq replay

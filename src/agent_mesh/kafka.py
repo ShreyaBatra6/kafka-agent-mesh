@@ -58,11 +58,15 @@ class Publisher:
         self._failures: list[str] = []
 
     def publish(self, topic: str, event: Event, key: str) -> None:
-        value = event.model_dump_json().encode()
+        self.publish_raw(topic, event.model_dump_json().encode(), key)
+
+    def publish_raw(self, topic: str, value: bytes, key: str | None) -> None:
+        """Publish bytes as-is (the DLQ replay sends back exactly what failed)."""
+        encoded_key = key.encode() if key is not None else None
         while True:
             try:
                 self._producer.produce(
-                    topic, key=key.encode(), value=value, on_delivery=self._on_delivery
+                    topic, key=encoded_key, value=value, on_delivery=self._on_delivery
                 )
                 break
             except BufferError:
