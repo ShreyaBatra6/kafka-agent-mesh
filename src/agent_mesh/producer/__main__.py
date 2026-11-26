@@ -23,7 +23,7 @@ def main() -> None:
     args = parser.parse_args()
 
     settings = get_settings()
-    setup_logging(settings.log_level)
+    setup_logging(settings.log_level, settings.log_format, service="producer")
     if args.command == "inject":
         service.inject(settings, args.pattern, args.customer)
     else:

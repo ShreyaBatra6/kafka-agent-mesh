@@ -8,11 +8,12 @@ group, so their partitions are reassigned straight away instead of after a
 session timeout.
 """
 
-import logging
 import signal
 import threading
 
-log = logging.getLogger(__name__)
+import structlog
+
+log = structlog.get_logger(__name__)
 
 
 def install_stop_handler() -> threading.Event:

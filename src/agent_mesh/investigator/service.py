@@ -9,9 +9,9 @@ group and hands its partitions to another instance. One investigation takes
 seconds (a minute at most when the LLM provider throttles us), well within it.
 """
 
-import logging
 import time
 
+import structlog
 from confluent_kafka import Message
 from pydantic import ValidationError
 
@@ -24,7 +24,7 @@ from agent_mesh.llm import describe, get_chat_model
 from agent_mesh.schemas import Alert
 from agent_mesh.shutdown import install_stop_handler
 
-log = logging.getLogger(__name__)
+log = structlog.get_logger(__name__)
 
 GROUP_ID = "investigator"
 HISTORY_CATCH_UP_TIMEOUT_SECONDS = 60

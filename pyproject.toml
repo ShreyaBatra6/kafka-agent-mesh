@@ -16,6 +16,8 @@ dependencies = [
     "langchain-ollama>=1.2",   # default LLM provider: local, free
     "chromadb>=1.5",           # embedded vector store for the policy documents
     "sentence-transformers>=6.3",  # local embeddings (pulls in PyTorch)
+    "structlog>=26.1",         # structured (JSON) logging with per-message context
+    "tenacity>=9.2",           # retries with exponential backoff and jitter
 ]
 
 [project.optional-dependencies]

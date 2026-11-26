@@ -13,10 +13,10 @@ Two deliberate Kafka choices:
 """
 
 import contextlib
-import logging
 import threading
 from collections import defaultdict, deque
 
+import structlog
 from confluent_kafka import OFFSET_BEGINNING, Consumer, TopicPartition
 from pydantic import ValidationError
 
@@ -24,7 +24,7 @@ from agent_mesh import topics
 from agent_mesh.config import Settings
 from agent_mesh.schemas import Transaction
 
-log = logging.getLogger(__name__)
+log = structlog.get_logger(__name__)
 
 MAX_PER_CUSTOMER = 100  # caps memory at (customers x 100) transactions
 

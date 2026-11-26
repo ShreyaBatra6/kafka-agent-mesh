@@ -5,7 +5,8 @@ python -m agent_mesh.policy ingest    (re)build the policy index from policies/*
 """
 
 import argparse
-import logging
+
+import structlog
 
 from agent_mesh.config import get_settings
 from agent_mesh.log import setup_logging
@@ -19,12 +20,12 @@ def main() -> None:
     args = parser.parse_args()
 
     settings = get_settings()
-    setup_logging(settings.log_level)
+    setup_logging(settings.log_level, settings.log_format, service="policy")
     if args.command == "ingest":
         from agent_mesh.policy.knowledge import CHROMA_PATH, POLICY_DIR, ingest
 
         count = ingest()
-        logging.getLogger(__name__).info(
+        structlog.get_logger(__name__).info(
             "indexed %d policy sections from %s into %s", count, POLICY_DIR, CHROMA_PATH
         )
     else:

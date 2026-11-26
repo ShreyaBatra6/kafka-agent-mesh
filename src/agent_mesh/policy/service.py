@@ -1,8 +1,8 @@
 """Policy service: investigations -> retrieve policy -> decide -> guardrails -> decisions."""
 
-import logging
 import time
 
+import structlog
 from confluent_kafka import Message
 from pydantic import ValidationError
 
@@ -15,7 +15,7 @@ from agent_mesh.policy.knowledge import PolicyStore
 from agent_mesh.schemas import Investigation
 from agent_mesh.shutdown import install_stop_handler
 
-log = logging.getLogger(__name__)
+log = structlog.get_logger(__name__)
 
 GROUP_ID = "policy"
 

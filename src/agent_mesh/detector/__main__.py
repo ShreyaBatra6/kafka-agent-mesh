@@ -7,7 +7,7 @@ from agent_mesh.log import setup_logging
 
 def main() -> None:
     settings = get_settings()
-    setup_logging(settings.log_level)
+    setup_logging(settings.log_level, settings.log_format, service="detector")
     service.run(settings)
 
 

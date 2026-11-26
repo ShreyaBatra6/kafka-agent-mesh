@@ -17,6 +17,9 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     log_level: str = "INFO"
+    # json: one JSON object per line, for log shipping and querying.
+    # console: the same key-value fields, coloured, for reading in a terminal.
+    log_format: Literal["json", "console"] = "json"
 
     # Kafka
     kafka_bootstrap_servers: str = "localhost:9092"
@@ -33,6 +36,8 @@ class Settings(BaseSettings):
     llm_provider: LLMProvider = "ollama"
     llm_model: str | None = Field(None, description="override the provider's default model")
     llm_temperature: float = Field(0.0, ge=0, le=1, description="0 = most repeatable output")
+    llm_timeout_seconds: float = Field(60, gt=0, description="per LLM request")
+    llm_max_attempts: int = Field(5, ge=1, description="tries per message before dead-lettering")
     ollama_base_url: str = "http://localhost:11434"
     # SecretStr: printed or logged as '**********', so keys don't leak into logs.
     groq_api_key: SecretStr | None = None

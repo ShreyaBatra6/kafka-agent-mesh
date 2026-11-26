@@ -5,9 +5,9 @@ Kafka. Only the small fraction of transactions that trip a rule become alerts
 and reach the (expensive) LLM agents.
 """
 
-import logging
 import time
 
+import structlog
 from confluent_kafka import Message
 from pydantic import ValidationError
 
@@ -18,7 +18,7 @@ from agent_mesh.kafka import make_consumer, make_producer, publish, run_worker
 from agent_mesh.schemas import Transaction
 from agent_mesh.shutdown import install_stop_handler
 
-log = logging.getLogger(__name__)
+log = structlog.get_logger(__name__)
 
 GROUP_ID = "detector"
 REPORT_EVERY_SECONDS = 10

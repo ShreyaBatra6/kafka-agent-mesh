@@ -5,16 +5,16 @@ production Kafka tooling. It's fast and supports everything this project
 needs: the idempotent producer, manual offset commits and the admin API.
 """
 
-import logging
 import threading
 from collections.abc import Callable
 
+import structlog
 from confluent_kafka import Consumer, KafkaError, Message, Producer, TopicPartition
 
 from agent_mesh.config import Settings
 from agent_mesh.schemas import Event
 
-log = logging.getLogger(__name__)
+log = structlog.get_logger(__name__)
 
 
 def make_producer(settings: Settings, client_id: str) -> Producer:

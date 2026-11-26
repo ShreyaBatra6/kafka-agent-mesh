@@ -12,12 +12,12 @@ goes into Kafka, so downstream agents can't cheat by reading a label.
 
 import heapq
 import itertools
-import logging
 import random
 import time
 from collections.abc import Iterable
 from datetime import UTC, datetime
 
+import structlog
 from confluent_kafka import Producer
 
 from agent_mesh import topics
@@ -27,7 +27,7 @@ from agent_mesh.producer.generator import PATTERNS, make_customers, normal_trans
 from agent_mesh.schemas import Transaction
 from agent_mesh.shutdown import install_stop_handler
 
-log = logging.getLogger(__name__)
+log = structlog.get_logger(__name__)
 
 REPORT_EVERY_SECONDS = 10
 
