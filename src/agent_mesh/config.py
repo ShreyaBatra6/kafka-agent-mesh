@@ -21,7 +21,7 @@ class Settings(BaseSettings):
     producer_rate: float = Field(5.0, gt=0, description="normal transactions per second")
     producer_customers: int = Field(500, gt=0, description="size of the simulated customer base")
     producer_fraud_probability: float = Field(
-        0.002, ge=0, le=1, description="chance per transaction that a fraud pattern starts"
+        0.001, ge=0, le=1, description="chance per transaction that a fraud pattern starts"
     )
     producer_seed: int = Field(42, description="seed for the customer base (same seed = same base)")
 
