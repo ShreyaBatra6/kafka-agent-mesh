@@ -3,16 +3,24 @@
 A tool's docstring is the prompt the LLM reads when deciding whether to call
 it, so it says *when* to use the tool, not just what it does. Results are
 compact text: cheaper in tokens than JSON and easy for a model to read.
+
+Signals are computed here, deterministically. The LLM interprets them; it is
+never asked to do set comparisons or arithmetic over raw rows itself.
 """
 
 import statistics
 from collections import Counter
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from langchain_core.tools import BaseTool, tool
 
 from agent_mesh.investigator.history import HistoryStore
 from agent_mesh.schemas import Transaction
+
+# The profile's baseline excludes this recent period. Otherwise the suspicious
+# activity itself becomes part of "normal": a fraudster's device used for a
+# 7-payment burst would look like a third of the customer's device history.
+RECENT = timedelta(minutes=15)
 
 
 def make_tools(store: HistoryStore) -> list[BaseTool]:
@@ -20,10 +28,10 @@ def make_tools(store: HistoryStore) -> list[BaseTool]:
 
     @tool
     def get_customer_profile(customer_id: str) -> str:
-        """Summarise a customer's normal behaviour: typical and maximum amounts,
-        home country, every country and device used (with when each was first
-        seen) and favourite merchant categories. Call this first to judge
-        whether the alerted activity is out of character for this customer."""
+        """Compare a customer's last 15 minutes against their normal behaviour
+        before that: typical and maximum amounts, countries, devices and merchant
+        categories, plus any device or country that is NEW. Call this first to
+        judge whether the alerted activity is out of character."""
         return build_profile(customer_id, store.recent(customer_id))
 
     @tool
@@ -50,41 +58,60 @@ def format_transaction(t: Transaction) -> str:
 
 def build_profile(customer_id: str, txns: list[Transaction]) -> str:
     if not txns:
-        return f"No history on record for {customer_id}: a new or unknown customer."
-    amounts = sorted(t.amount for t in txns)
-    now = txns[-1].timestamp
-    lines = [
-        f"Profile of {customer_id} from {len(txns)} transactions "
-        f"({_ago(txns[0].timestamp, now)} to now):",
-        f"- amounts: median {statistics.median(amounts):.2f}, "
-        f"90th percentile {amounts[int(0.9 * (len(amounts) - 1))]:.2f}, max {amounts[-1]:.2f} EUR",
-        f"- countries: {_usage(txns, 'country', now)}",
-        f"- devices: {_usage(txns, 'device_id', now)}",
-        "- categories: "
-        + ", ".join(
-            f"{c} {n}" for c, n in Counter(t.merchant_category for t in txns).most_common(4)
-        ),
-    ]
+        return f"No transactions on record for {customer_id}: a new or unknown customer."
+    cutoff = txns[-1].timestamp - RECENT
+    baseline = [t for t in txns if t.timestamp <= cutoff]
+    recent = [t for t in txns if t.timestamp > cutoff]
+
+    if baseline:
+        amounts = sorted(t.amount for t in baseline)
+        categories = Counter(t.merchant_category for t in baseline).most_common(4)
+        lines = [
+            f"Baseline for {customer_id}: {len(baseline)} transactions over the "
+            f"{_duration(baseline[0].timestamp, cutoff)} before the last 15 minutes",
+            f"- amounts: median {statistics.median(amounts):.2f}, "
+            f"90th percentile {amounts[int(0.9 * (len(amounts) - 1))]:.2f}, "
+            f"max {amounts[-1]:.2f} EUR",
+            f"- countries: {_shares(baseline, 'country')}",
+            f"- devices: {_shares(baseline, 'device_id')}",
+            "- categories: " + ", ".join(f"{c} {n}" for c, n in categories),
+        ]
+    else:
+        lines = [f"No history for {customer_id} before the last 15 minutes: a new customer."]
+
+    if recent:
+        largest = max(t.amount for t in recent)
+        total = sum(t.amount for t in recent)
+        lines.append(
+            f"Last 15 minutes: {len(recent)} transactions, total {total:.2f} EUR, "
+            f"largest {largest:.2f} EUR"
+        )
+        if baseline:
+            lines += [_new_values(baseline, recent, "device_id", "devices")]
+            lines += [_new_values(baseline, recent, "country", "countries")]
+            if largest > amounts[-1]:
+                lines.append(
+                    f"- largest amount is above anything in the baseline (max {amounts[-1]:.2f})"
+                )
     return "\n".join(lines)
 
 
-def _usage(txns: list[Transaction], field: str, now: datetime) -> str:
-    """'DE 95% (first seen 3h ago), BR 5% (first seen 40s ago)': the first-seen
-    time is what exposes a brand-new device or country."""
+def _shares(txns: list[Transaction], field: str) -> str:
     counts = Counter(getattr(t, field) for t in txns)
-    first_seen: dict[str, datetime] = {}
-    for t in txns:
-        first_seen.setdefault(getattr(t, field), t.timestamp)
-    return ", ".join(
-        f"{value} {100 * n / len(txns):.0f}% (first seen {_ago(first_seen[value], now)})"
-        for value, n in counts.most_common()
-    )
+    return ", ".join(f"{value} {100 * n / len(txns):.0f}%" for value, n in counts.most_common())
 
 
-def _ago(then: datetime, now: datetime) -> str:
-    seconds = int((now - then).total_seconds())
-    if seconds < 120:
-        return f"{seconds}s ago"
-    if seconds < 7200:
-        return f"{seconds // 60}m ago"
-    return f"{seconds // 3600}h ago"
+def _new_values(
+    baseline: list[Transaction], recent: list[Transaction], field: str, label: str
+) -> str:
+    known = {getattr(t, field) for t in baseline}
+    new = Counter(getattr(t, field) for t in recent if getattr(t, field) not in known)
+    if not new:
+        return f"- {label}: all seen before in the baseline"
+    used = ", ".join(f"{value} ({n} transactions)" for value, n in new.items())
+    return f"- NEW {label} never seen in the baseline: {used}"
+
+
+def _duration(start: datetime, end: datetime) -> str:
+    hours = (end - start).total_seconds() / 3600
+    return f"{hours:.0f}h" if hours >= 2 else f"{hours * 60:.0f} min"
