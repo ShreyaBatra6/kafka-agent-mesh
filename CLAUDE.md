@@ -281,4 +281,13 @@ LOG_FORMAT=console make investigator            readable logs instead of JSON li
 7. FastAPI + Streamlit dashboard — **done**
 8. Evaluation: precision/recall + end-to-end latency — **done** (harness verified with a
    small smoke run; full `make eval` pending a fresh Groq daily quota)
-9. Polish: README, diagram, CI
+9. Polish: README, diagram, CI — **done** (CI steps verified locally in a
+   python:3.11-slim container; README results section to be updated from
+   eval/results.md after the full `make eval`)
+
+## CI
+
+`.github/workflows/ci.yml`: separate lint (ruff check + format --check) and
+test jobs on Python 3.11. Tests need no Kafka, LLM or secrets. CPU-only
+PyTorch is installed before the project. To rehearse CI locally, run the
+same steps in `python:3.11-slim` with a copy of the repo (without .venv).
