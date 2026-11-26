@@ -15,3 +15,7 @@ def setup_logging(level: str) -> None:
         level=level.upper(),
         format="%(asctime)s %(levelname)-7s %(name)s: %(message)s",
     )
+    # Libraries that log every HTTP request (LLM calls, Hugging Face model
+    # checks) at INFO would drown out the services' own events.
+    for noisy in ("httpx", "httpx2", "huggingface_hub", "sentence_transformers", "chromadb"):
+        logging.getLogger(noisy).setLevel(logging.WARNING)
