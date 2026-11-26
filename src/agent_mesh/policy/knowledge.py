@@ -120,17 +120,26 @@ class PolicyStore:
             raise SystemExit("Policy index not found. Run `make ingest` first.") from exc
         self._pinned = pinned
 
-    def search(self, query: str, k: int = 4) -> list[PolicyChunk]:
-        """Top-k sections for the query, then any pinned section not already among them."""
-        result = self._collection.query(query_texts=[query], n_results=k)
-        found = [
-            _chunk(i, m) for i, m in zip(result["ids"][0], result["metadatas"][0], strict=True)
-        ]
+    def search(self, query: str, max_docs: int = 3) -> list[PolicyChunk]:
+        """Parent-document retrieval ("small-to-big").
+
+        Match on small section chunks (precise), then return every section of
+        the best-matching policies (complete). A rule must never arrive
+        without its exceptions: matching only POL-004 §1 ("amount alone ->
+        REVIEW") once hid §3 ("within their own history -> ALLOW"), which sat
+        5th in the ranking, and the agent sent a harmless purchase to review.
+        Pinned sections are added last.
+        """
+        hits = self._collection.query(query_texts=[query], n_results=2 * max_docs)
+        best_docs = list(dict.fromkeys(m["policy_id"] for m in hits["metadatas"][0]))[:max_docs]
+        found = self._sections(where={"policy_id": {"$in": best_docs}})
+        found.sort(key=lambda c: (best_docs.index(c.policy_id), int(c.id.split("§")[1])))
         missing = [p for p in self._pinned if p not in {c.id for c in found}]
-        if missing:
-            pinned = self._collection.get(ids=missing)
-            found += [_chunk(i, m) for i, m in zip(pinned["ids"], pinned["metadatas"], strict=True)]
-        return found
+        return found + (self._sections(ids=missing) if missing else [])
+
+    def _sections(self, **query) -> list[PolicyChunk]:
+        result = self._collection.get(**query)
+        return [_chunk(i, m) for i, m in zip(result["ids"], result["metadatas"], strict=True)]
 
 
 def _chunk(chunk_id: str, meta: dict) -> PolicyChunk:

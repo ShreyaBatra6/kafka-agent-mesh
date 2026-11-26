@@ -46,14 +46,25 @@ def test_repository_policies_are_well_formed():
         ("payments in three distant countries within minutes on a new device", "POL-003 §1"),
         ("one large purchase far above usual spending, usual device, home country", "POL-004 §1"),
         ("customer paid in one foreign country they visited before", "POL-003 §2"),
+        # The regression that motivated parent-document retrieval: the ALLOW
+        # exception ranked 5th as a chunk but must arrive with its policy.
+        (
+            "unusual amount. Purchase in line with the customer's own past large purchases, "
+            "below their previous maximum, usual device and home country",
+            "POL-004 §3",
+        ),
     ],
 )
-def test_retrieval_finds_the_relevant_section(tmp_path, query, expected):
+def test_retrieval_returns_the_relevant_policy_whole(tmp_path, query, expected):
     """Real embeddings + Chroma (downloads the model on first run): pytest -m slow"""
     from agent_mesh.policy.knowledge import PolicyStore, ingest
 
     ingest(path=tmp_path)
-    found = [c.id for c in PolicyStore(path=tmp_path).search(query, k=3)]
+    found = PolicyStore(path=tmp_path).search(query)
+    ids = [c.id for c in found]
 
-    assert expected in found[:3]
-    assert set(PINNED) <= set(found)
+    assert expected in ids
+    assert found[0].policy_id == expected.split()[0]  # best-matching policy comes first
+    sections_of_expected_policy = [i for i in ids if i.startswith(expected.split()[0])]
+    assert len(sections_of_expected_policy) >= 2  # returned whole, not one chunk
+    assert set(PINNED) <= set(ids)
