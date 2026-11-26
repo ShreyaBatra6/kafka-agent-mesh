@@ -25,6 +25,7 @@ make inject PATTERN=velocity_burst   # terminal 5: play one fraud pattern
 make dlq                             # what failed and why; `make dlq-replay` after a fix
 make api                             # http://127.0.0.1:8000/docs
 make dashboard                       # http://127.0.0.1:8501
+make eval                            # with the agents running: precision/recall + latency
 make down                            # stop (data kept); `make reset` wipes everything
 ```
 

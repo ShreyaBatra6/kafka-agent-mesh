@@ -92,6 +92,8 @@ src/agent_mesh/
                  time-sorted), kafka_probe.py (admin API: lag, group state, topic sizes),
                  app.py (create_app(model, probe, view): /health /stats /decisions /alerts /dlq)
   dashboard/     app.py: Streamlit, reads only the API (.streamlit/config.toml)
+  evaluation/    scenarios.py (labelled fraud / hard negatives / normal, eval_ customers),
+                 metrics.py (pure: outcome, precision/recall, report), __main__.py (runner)
 policies/        markdown policy docs (POL-001..)
 eval/            precision/recall + latency script
 tests/           unit tests; tests/integration needs a running Kafka
@@ -155,6 +157,20 @@ data/            gitignored runtime data (Chroma, SQLite), always rebuildable
 - Render and look at the dashboard after UI changes (Playwright + Edge
   headless screenshots worked well; plain `msedge --screenshot` captures
   Streamlit's loading skeleton).
+
+### Evaluation
+- Ground truth lives only in evaluation/scenarios.py, never in Kafka.
+  Evaluation customers use the `eval_` prefix and get a back-dated 72 h baseline.
+- Hard negatives (legitimate behaviour that trips a rule) are what make
+  precision meaningful. tests/test_eval_scenarios.py checks offline that every
+  fraud and hard-negative scenario really trips the detector.
+- Report both definitions: auto-block (BLOCK) and flagged (BLOCK or REVIEW),
+  plus the per-kind "as intended" table. amount-only fraud -> REVIEW is intended.
+- Latency is measured from the trigger's Kafka record timestamp. Scenarios are
+  spaced (default 30 s) so the numbers reflect processing, not queueing behind
+  the LLM rate limit.
+- Cost: ~5.5K Groq tokens per alert. The default run (12 fraud + 8 hard negatives
+  + 10 normal) is ~20 alerts, ~110K tokens. Run it with a fresh daily quota.
 
 ### LLM agents
 - The LLM fills only judgment fields (e.g. `Findings`). IDs, timestamps,
@@ -236,6 +252,7 @@ make test-slow                                  retrieval-quality tests, real em
 make dlq / make dlq-replay                      inspect / replay dead letters
 make api                                        http://127.0.0.1:8000 (docs at /docs)
 make dashboard                                  http://127.0.0.1:8501 (EXTRAS=...,dashboard)
+make eval [EVAL_ARGS="--per-fraud-kind 2"]      end-to-end evaluation -> eval/results.md
 LOG_FORMAT=console make investigator            readable logs instead of JSON lines
 ```
 
