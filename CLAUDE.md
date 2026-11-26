@@ -64,11 +64,15 @@ src/agent_mesh/
   config.py      pydantic-settings, the only place that reads .env
   schemas.py     all message models
   topics.py      topic name constants
-  kafka.py       producer/consumer helpers + shared run_worker() loop
+  kafka.py       Publisher (publish + confirm delivery), consumer factory (manual
+                 commits), run_worker() (handle -> commit; failure -> DLQ -> commit;
+                 fatal -> stop without commit)
+  reliability.py parse_event (-> PoisonMessage), call_with_retries (backoff + jitter,
+                 fatal = 401/403/404), dead_letter(), ProcessedStore (SQLite, data/)
+  dlq.py         `python -m agent_mesh.dlq [replay]`: summarise / replay dead letters
   shutdown.py    SIGINT/SIGTERM/SIGBREAK -> Event; loops use stop.wait(), never time.sleep()
-  log.py         logging setup (structlog JSON in stage 6)
-  llm.py         get_chat_model() provider factory
-  reliability.py retry, DLQ, idempotency (stage 6)
+  log.py         structlog: JSON (or console) lines with per-message context
+  llm.py         get_chat_model() provider factory (SDK retries off, timeouts on)
   producer/      generator.py (pure: customers, normal traffic, fraud PATTERNS),
                  service.py (run/inject loops), __main__.py (CLI)
   detector/      rules.py (pure rules + RuleConfig thresholds), engine.py (per-customer
@@ -103,6 +107,26 @@ data/            gitignored runtime data (Chroma, SQLite), always rebuildable
 - Detector rules use event time (transaction timestamps), never the wall clock.
   The detector cooldown must be at least as long as the longest rule window,
   or the same evidence fires the rule twice.
+
+### Reliability (don't break these)
+- Delivery is at-least-once; processing is effectively-once through
+  idempotency. Consumer handler order: parse_event -> bind IDs -> skip if in
+  ProcessedStore -> work (LLM via call_with_retries) -> publish -> confirm()
+  -> mark processed. run_worker commits the offset last. Never commit, or
+  mark processed, before the output's delivery is confirmed.
+- Error classes: invalid message -> PoisonMessage -> DLQ; transient -> retry
+  with backoff -> DLQ; fatal (401/403/404, DeliveryError) -> stop the service
+  with nothing committed. Don't let a misconfiguration dead-letter every message.
+- All retrying lives in call_with_retries. Provider SDK retries stay off
+  (max_retries=0); every LLM request has a timeout.
+- Output IDs stay deterministic (derived_id), so redos are deduplicated
+  downstream even if a ProcessedStore misses them.
+- max.poll.interval.ms (10 min) must exceed the worst-case retry time per message.
+- Log context: run_worker clears it per message; handlers use
+  bind_contextvars (not a `with` block) so IDs survive into the dead-letter log.
+  Business events are logged with fields (`log.info("decided", verdict=...)`).
+- Console tracebacks are plain: rich tracebacks print local variables
+  (including API keys).
 
 ### LLM agents
 - The LLM fills only judgment fields (e.g. `Findings`). IDs, timestamps,
@@ -181,6 +205,8 @@ make investigator                               alerts -> investigations (LLM)
 make ingest                                     rebuild policy index (after editing policies/)
 make policy                                     investigations -> decisions (LLM + RAG)
 make test-slow                                  retrieval-quality tests, real embeddings
+make dlq / make dlq-replay                      inspect / replay dead letters
+LOG_FORMAT=console make investigator            readable logs instead of JSON lines
 ```
 
 ## Windows gotchas
@@ -204,7 +230,7 @@ make test-slow                                  retrieval-quality tests, real em
 3. Detector service (rules + per-customer window) + unit tests — **done**
 4. Investigator agent (LangGraph + history tools) — **done**
 5. Policy agent (LangGraph + RAG over Chroma) — **done**
-6. Reliability: retries, DLQ, idempotency, manual commits, structured logs
+6. Reliability: retries, DLQ, idempotency, manual commits, structured logs — **done**
 7. FastAPI + Streamlit dashboard
 8. Evaluation: precision/recall + end-to-end latency
 9. Polish: README, diagram, CI
