@@ -89,4 +89,4 @@ api: ## Read-only API on http://127.0.0.1:8000 (docs at /docs)
 	$(VENV_PY) -m agent_mesh.api
 
 dashboard: ## Streamlit dashboard on http://localhost:8501 (needs EXTRAS=...,dashboard)
-	$(VENV_PY) -m streamlit run src/agent_mesh/dashboard/app.py --server.headless true
+	$(VENV_PY) -m streamlit run src/agent_mesh/dashboard/app.py  # settings: .streamlit/config.toml

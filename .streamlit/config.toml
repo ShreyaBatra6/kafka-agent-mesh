@@ -1,0 +1,17 @@
+# Streamlit settings for the dashboard (read when running from the repo root).
+
+[server]
+headless = true
+# Localhost only, like the API: neither has authentication.
+address = "127.0.0.1"
+
+[client]
+toolbarMode = "viewer"
+
+[browser]
+gatherUsageStats = false
+
+[theme]
+# Blue accent (palette slot 1). Streamlit's default accent is red, which here
+# is reserved for BLOCK; a red "selected" filter would read as a status.
+primaryColor = "#257de0"
