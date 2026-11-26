@@ -19,7 +19,7 @@ endif
 export MSYS_NO_PATHCONV := 1
 
 .DEFAULT_GOAL := help
-.PHONY: help up down reset logs topics install test test-slow lint fmt producer inject detector investigator ingest policy dlq dlq-replay
+.PHONY: help up down reset logs topics install test test-slow lint fmt producer inject detector investigator ingest policy dlq dlq-replay api dashboard
 
 help: ## List available commands
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-8s %s\n", $$1, $$2}'
@@ -84,3 +84,9 @@ dlq: ## Summarise the dead-letter queue
 
 dlq-replay: ## Re-publish dead letters to their source topics (after fixing the cause)
 	$(VENV_PY) -m agent_mesh.dlq replay
+
+api: ## Read-only API on http://127.0.0.1:8000 (docs at /docs)
+	$(VENV_PY) -m agent_mesh.api
+
+dashboard: ## Streamlit dashboard on http://localhost:8501 (needs EXTRAS=...,dashboard)
+	$(VENV_PY) -m streamlit run src/agent_mesh/dashboard/app.py --server.headless true

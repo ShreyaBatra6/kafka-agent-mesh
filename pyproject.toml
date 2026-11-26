@@ -18,6 +18,8 @@ dependencies = [
     "sentence-transformers>=6.3",  # local embeddings (pulls in PyTorch)
     "structlog>=26.1",         # structured (JSON) logging with per-message context
     "tenacity>=9.2",           # retries with exponential backoff and jitter
+    "fastapi>=0.165",          # read-only HTTP API
+    "uvicorn>=0.54",           # ASGI server for the API
 ]
 
 [project.optional-dependencies]
@@ -25,9 +27,11 @@ dependencies = [
 groq = ["langchain-groq>=1.2"]
 gemini = ["langchain-google-genai>=4.5"]
 anthropic = ["langchain-anthropic>=1.7"]
+dashboard = ["streamlit>=1.67"]
 dev = [
     "pytest>=9.2",
     "ruff>=0.17",
+    "httpx>=0.29",             # FastAPI's TestClient
 ]
 
 [tool.hatch.build.targets.wheel]

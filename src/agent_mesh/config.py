@@ -24,6 +24,12 @@ class Settings(BaseSettings):
     # Kafka
     kafka_bootstrap_servers: str = "localhost:9092"
 
+    # API and dashboard (localhost only by default: there is no authentication)
+    api_host: str = "127.0.0.1"
+    api_port: int = 8000
+    api_url: str = Field("http://127.0.0.1:8000", description="where the dashboard finds the API")
+    dashboard_refresh_seconds: int = Field(5, ge=1)
+
     # Transaction producer
     producer_rate: float = Field(5.0, gt=0, description="normal transactions per second")
     producer_customers: int = Field(500, gt=0, description="size of the simulated customer base")
