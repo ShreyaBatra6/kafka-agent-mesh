@@ -1,6 +1,6 @@
 from datetime import UTC, datetime
 
-from agent_mesh.dlq import summarize
+from agent_mesh.dlq import should_replay, summarize
 from agent_mesh.schemas import DeadLetter
 
 
@@ -32,3 +32,11 @@ def test_summary_counts_by_service_and_error_and_shows_recent():
 
 def test_empty_dlq():
     assert summarize([]) == "DLQ is empty."
+
+
+def test_poison_messages_are_never_replayed():
+    # Replaying invalid bytes can only produce another dead letter; an early
+    # version of the tool looped one poison message ~300,000 times.
+    assert not should_replay(letter("detector", "PoisonMessage", 1))
+    assert should_replay(letter("investigator", "ConnectError", 2))
+    assert should_replay(letter("investigator", "RateLimitError", 3))

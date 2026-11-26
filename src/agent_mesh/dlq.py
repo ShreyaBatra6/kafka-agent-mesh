@@ -8,13 +8,20 @@ original bytes back to the original topic, where they are processed normally.
 Replay commits its own consumer-group offsets, so each dead letter is replayed
 once; a message that fails again simply returns to the DLQ. Consumers are
 idempotent, so replaying something that has since succeeded is harmless.
+
+Two guards against replay loops (the first version of this tool cycled one
+poison message between `transactions` and `dlq` ~300,000 times):
+- Read only up to where the DLQ ended when we started. Dead letters added
+  meanwhile, including ones the replay itself causes, wait for the next run.
+- Never replay poison messages: invalid bytes fail the same way every time.
+  They need a fix in the producer or the data, not another attempt.
 """
 
 import argparse
 import uuid
 from collections import Counter
 
-from confluent_kafka import Consumer
+from confluent_kafka import Consumer, TopicPartition
 
 from agent_mesh import topics
 from agent_mesh.config import Settings, get_settings
@@ -22,13 +29,25 @@ from agent_mesh.kafka import Publisher, make_consumer
 from agent_mesh.log import setup_logging
 from agent_mesh.schemas import DeadLetter
 
-IDLE_POLLS = 5  # stop reading after this many empty one-second polls
+IDLE_POLLS = 5  # give up waiting after this many empty one-second polls
+NEVER_REPLAY = {"PoisonMessage"}
+
+
+def should_replay(letter: DeadLetter) -> bool:
+    return letter.error_type not in NEVER_REPLAY
 
 
 def read_letters(consumer: Consumer, on_letter=None) -> list[DeadLetter]:
+    """Read dead letters up to the end of the DLQ as it was when we started."""
+    metadata = consumer.list_topics(topics.DLQ, timeout=10)
+    end = {
+        p: consumer.get_watermark_offsets(TopicPartition(topics.DLQ, p), timeout=10)[1]
+        for p in metadata.topics[topics.DLQ].partitions
+    }
+    remaining = {p for p, offset in end.items() if offset > 0}
     consumer.subscribe([topics.DLQ])
     letters, idle = [], 0
-    while idle < IDLE_POLLS:
+    while remaining and idle < IDLE_POLLS:
         msg = consumer.poll(1.0)
         if msg is None:
             idle += 1
@@ -36,10 +55,16 @@ def read_letters(consumer: Consumer, on_letter=None) -> list[DeadLetter]:
         if msg.error():
             continue
         idle = 0
+        partition = msg.partition()
+        if msg.offset() >= end[partition]:  # arrived after we started: not ours
+            remaining.discard(partition)
+            continue
         letter = DeadLetter.model_validate_json(msg.value())
         letters.append(letter)
         if on_letter:
             on_letter(msg, letter)
+        if msg.offset() + 1 >= end[partition]:
+            remaining.discard(partition)
     return letters
 
 
@@ -79,15 +104,20 @@ def show(settings: Settings) -> None:
 def replay(settings: Settings) -> None:
     consumer = make_consumer(settings, group_id="dlq-replay", client_id="dlq-replay")
     publisher = Publisher(settings, client_id="dlq-replay")
-    replayed = Counter()
+    replayed: Counter[str] = Counter()
+    skipped = 0
 
     def resend(msg, letter: DeadLetter) -> None:
-        publisher.publish_raw(
-            letter.source_topic, letter.original_value.encode(), letter.original_key
-        )
-        publisher.confirm()  # delivered before we mark this dead letter as replayed
+        nonlocal skipped
+        if should_replay(letter):
+            publisher.publish_raw(
+                letter.source_topic, letter.original_value.encode(), letter.original_key
+            )
+            publisher.confirm()  # delivered before we mark this dead letter as replayed
+            replayed[letter.source_topic] += 1
+        else:
+            skipped += 1
         consumer.commit(message=msg, asynchronous=False)
-        replayed[letter.source_topic] += 1
 
     try:
         read_letters(consumer, on_letter=resend)
@@ -96,6 +126,8 @@ def replay(settings: Settings) -> None:
         publisher.close()
     total = sum(replayed.values())
     print(f"replayed {total} dead letters" + (f": {dict(replayed)}" if total else ""))
+    if skipped:
+        print(f"skipped {skipped} poison messages (they need a data or code fix, not a replay)")
 
 
 def main() -> None:
