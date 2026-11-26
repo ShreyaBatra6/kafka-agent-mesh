@@ -85,7 +85,13 @@ src/agent_mesh/
                  parent-document retrieval + pinned POL-001 §2/§3), guardrails.py (citation
                  checks + risk bands in code), prompts.py, graph.py (workflow: retrieve ->
                  decide -> guard), service.py; `python -m agent_mesh.policy ingest`
-  api/ dashboard/
+  topic_view.py  TopicView: read whole topics into memory (assign all partitions, from the
+                 beginning, no group, no commits) + caught-up signal. Used by the
+                 investigator's history and the API's read model.
+  api/           read_model.py (CQRS read side: alerts/decisions/DLQ by ID, bounded,
+                 time-sorted), kafka_probe.py (admin API: lag, group state, topic sizes),
+                 app.py (create_app(model, probe, view): /health /stats /decisions /alerts /dlq)
+  dashboard/     app.py: Streamlit, reads only the API (.streamlit/config.toml)
 policies/        markdown policy docs (POL-001..)
 eval/            precision/recall + latency script
 tests/           unit tests; tests/integration needs a running Kafka
@@ -131,6 +137,24 @@ data/            gitignored runtime data (Chroma, SQLite), always rebuildable
   replays PoisonMessage letters. Without both guards, a replay fed on its own
   failures and looped one message ~300,000 times.
 - `make reset` clears Kafka *and* data/processed-*.sqlite3; they belong together.
+
+### API and dashboard
+- The API never writes to Kafka. Its read model is stored by event ID
+  (duplicates overwrite) and lists sort by created_at: partitions interleave,
+  so arrival order is not chronological.
+- /health is readiness: 503 until the read model has caught up, or if Kafka is
+  unreachable.
+- Lag = latest offset - committed offset per partition (earliest if nothing
+  committed yet). 0 members + rising lag = agent down.
+- API and dashboard bind to 127.0.0.1 (no authentication).
+- Dashboard reads only the API. Charts: lag lines use palette slots 1-3
+  (blue/orange/aqua) fixed per agent, with dark-surface steps in dark mode,
+  validated with the dataviz validator. Verdicts use status colours (red, orange,
+  green) on icons, always with a text label; red is reserved for BLOCK, so the
+  theme accent is blue.
+- Render and look at the dashboard after UI changes (Playwright + Edge
+  headless screenshots worked well; plain `msedge --screenshot` captures
+  Streamlit's loading skeleton).
 
 ### LLM agents
 - The LLM fills only judgment fields (e.g. `Findings`). IDs, timestamps,
@@ -210,6 +234,8 @@ make ingest                                     rebuild policy index (after edit
 make policy                                     investigations -> decisions (LLM + RAG)
 make test-slow                                  retrieval-quality tests, real embeddings
 make dlq / make dlq-replay                      inspect / replay dead letters
+make api                                        http://127.0.0.1:8000 (docs at /docs)
+make dashboard                                  http://127.0.0.1:8501 (EXTRAS=...,dashboard)
 LOG_FORMAT=console make investigator            readable logs instead of JSON lines
 ```
 
@@ -235,6 +261,6 @@ LOG_FORMAT=console make investigator            readable logs instead of JSON li
 4. Investigator agent (LangGraph + history tools) — **done**
 5. Policy agent (LangGraph + RAG over Chroma) — **done**
 6. Reliability: retries, DLQ, idempotency, manual commits, structured logs — **done**
-7. FastAPI + Streamlit dashboard
+7. FastAPI + Streamlit dashboard — **done**
 8. Evaluation: precision/recall + end-to-end latency
 9. Polish: README, diagram, CI
