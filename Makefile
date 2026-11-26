@@ -3,12 +3,21 @@
 
 COMPOSE := docker compose
 
+# Interpreter used only to create the venv (needs 3.11+). Override it, e.g.
+#   make install PYTHON="py -V:Astral/CPython3.11.17"
+PYTHON ?= python3
+ifeq ($(OS),Windows_NT)
+  VENV_PY := .venv/Scripts/python.exe
+else
+  VENV_PY := .venv/bin/python
+endif
+
 # Git Bash rewrites arguments that look like Unix paths (e.g. /opt/kafka/...)
 # into Windows paths before they reach docker.exe. Turn that off.
 export MSYS_NO_PATHCONV := 1
 
 .DEFAULT_GOAL := help
-.PHONY: help up down reset logs topics
+.PHONY: help up down reset logs topics install test lint fmt producer inject
 
 help: ## List available commands
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-8s %s\n", $$1, $$2}'
@@ -29,3 +38,25 @@ logs: ## Follow Kafka logs (Ctrl+C to stop)
 
 topics: ## Describe all topics (partitions, leader, config)
 	$(COMPOSE) exec kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:29092 --describe --exclude-internal
+
+install: ## Create .venv and install the project with dev tools
+	$(PYTHON) -m venv .venv
+	$(VENV_PY) -m pip install --upgrade pip
+	$(VENV_PY) -m pip install -e ".[dev]"
+
+test: ## Run unit tests
+	$(VENV_PY) -m pytest
+
+lint: ## Check lint and formatting (what CI runs)
+	$(VENV_PY) -m ruff check .
+	$(VENV_PY) -m ruff format --check .
+
+fmt: ## Auto-fix lint issues and format code
+	$(VENV_PY) -m ruff check --fix .
+	$(VENV_PY) -m ruff format .
+
+producer: ## Stream transactions to Kafka (Ctrl+C to stop)
+	$(VENV_PY) -m agent_mesh.producer
+
+inject: ## Play one fraud pattern: make inject PATTERN=velocity_burst [CUSTOMER=cust_0042]
+	$(VENV_PY) -m agent_mesh.producer inject $(PATTERN) $(if $(CUSTOMER),--customer $(CUSTOMER))
