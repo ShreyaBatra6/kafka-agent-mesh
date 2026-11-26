@@ -22,7 +22,7 @@ from structlog.contextvars import bind_contextvars
 from agent_mesh import topics
 from agent_mesh.config import Settings
 from agent_mesh.investigator.graph import Investigator
-from agent_mesh.investigator.history import HistoryStore, HistoryView
+from agent_mesh.investigator.history import HistoryStore, history_view
 from agent_mesh.kafka import Publisher, make_consumer, run_worker
 from agent_mesh.llm import describe, get_chat_model
 from agent_mesh.reliability import ProcessedStore, call_with_retries, parse_event
@@ -38,10 +38,13 @@ HISTORY_CATCH_UP_TIMEOUT_SECONDS = 60
 def run(settings: Settings) -> None:
     stop = install_stop_handler()
     store = HistoryStore()
-    view = HistoryView(settings, store)
+    view = history_view(settings, store)
     view.start()
     log.info("loading customer history", topic=topics.TRANSACTIONS)
-    if not view.wait_until_caught_up(HISTORY_CATCH_UP_TIMEOUT_SECONDS):
+    if view.wait_until_caught_up(HISTORY_CATCH_UP_TIMEOUT_SECONDS):
+        customers, txns = store.stats()
+        log.info("customer history loaded", customers=customers, transactions=txns)
+    else:
         # Not fatal: alerts carry their own recent transactions, the profile
         # will just have a shorter baseline until the view catches up.
         log.warning("history view not caught up, starting anyway")
