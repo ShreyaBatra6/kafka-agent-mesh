@@ -14,6 +14,8 @@ import statistics
 from collections import Counter
 from dataclasses import dataclass
 
+from agent_mesh.stats import percentile
+
 SEVERITY = {"no alert": 0, "ALLOW": 1, "REVIEW": 2, "BLOCK": 3}
 POSITIVE = {"auto-block": {"BLOCK"}, "flagged": {"BLOCK", "REVIEW"}}
 # The intended outcome per scenario kind: what the policies say should happen.
@@ -87,7 +89,7 @@ def latency_summary(values: list[float]) -> dict[str, float] | None:
         "n": len(ordered),
         "mean": round(statistics.fmean(ordered), 2),
         "p50": round(statistics.median(ordered), 2),
-        "p95": round(ordered[int(0.95 * (len(ordered) - 1))], 2),
+        "p95": round(percentile(ordered, 95), 2),
     }
 
 

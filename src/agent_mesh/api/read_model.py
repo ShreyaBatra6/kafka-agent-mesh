@@ -16,6 +16,7 @@ from pydantic import AwareDatetime, BaseModel
 
 from agent_mesh import topics
 from agent_mesh.schemas import Alert, DeadLetter, Decision, PolicyCitation, Verdict
+from agent_mesh.stats import percentile
 
 MAX_ITEMS = 500
 LATENCY_SAMPLES = 1000
@@ -150,7 +151,7 @@ class ReadModel:
                 dead_letters_by_cause=dict(self._dead_by_cause.most_common()),
                 latency=LatencyStats(
                     p50_s=round(statistics.median(latencies), 2),
-                    p95_s=round(latencies[int(0.95 * (len(latencies) - 1))], 2),
+                    p95_s=round(percentile(latencies, 95), 2),
                     samples=len(latencies),
                 )
                 if latencies

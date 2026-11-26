@@ -16,6 +16,7 @@ from langchain_core.tools import BaseTool, tool
 
 from agent_mesh.investigator.history import HistoryStore
 from agent_mesh.schemas import Transaction
+from agent_mesh.stats import percentile
 
 # The profile's baseline excludes this recent period. Otherwise the suspicious
 # activity itself becomes part of "normal": a fraudster's device used for a
@@ -70,7 +71,7 @@ def build_profile(customer_id: str, txns: list[Transaction]) -> str:
             f"Baseline for {customer_id}: {len(baseline)} transactions over the "
             f"{_duration(baseline[0].timestamp, cutoff)} before the last 15 minutes",
             f"- amounts: median {statistics.median(amounts):.2f}, "
-            f"90th percentile {amounts[int(0.9 * (len(amounts) - 1))]:.2f}, "
+            f"90th percentile {percentile(amounts, 90):.2f}, "
             f"max {amounts[-1]:.2f} EUR",
             f"- countries: {_shares(baseline, 'country')}",
             f"- devices: {_shares(baseline, 'device_id')}",

@@ -60,7 +60,7 @@ def test_undefined_ratios_are_none_not_zero_division():
 
 def test_latency_summary():
     assert latency_summary([]) is None
-    assert latency_summary([1.0, 2.0, 3.0, 10.0]) == {"n": 4, "mean": 4.0, "p50": 2.5, "p95": 3.0}
+    assert latency_summary([1.0, 2.0, 3.0, 10.0]) == {"n": 4, "mean": 4.0, "p50": 2.5, "p95": 10.0}
 
 
 def test_markdown_report_has_every_section():
@@ -70,4 +70,4 @@ def test_markdown_report_has_every_section():
     assert "| auto-block (BLOCK) | 100% | 50% |" in text
     assert "| flagged (BLOCK or REVIEW) | 75% | 75% |" in text
     assert "| unusual_amount | fraud | 2 | 0 | 1 | 1 | 0 | 0 | REVIEW | 1/2 |" in text
-    assert "| end-to-end | 2 | 2.5 | 2.5 | 2.0 |" in text
+    assert "| end-to-end | 2 | 2.5 | 2.5 | 3.0 |" in text
