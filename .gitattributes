@@ -1,0 +1,7 @@
+# Normalise line endings in the repo.
+* text=auto
+
+# Shell scripts run inside Linux containers: a Windows CRLF checkout would
+# break them ("$'\r': command not found"), so always check them out with LF.
+*.sh text eol=lf
+Makefile text eol=lf
