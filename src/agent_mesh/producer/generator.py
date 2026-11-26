@@ -54,6 +54,10 @@ DISTANT_COUNTRIES = ("BR", "MX", "AR", "NG", "ZA", "TR", "TH", "VN", "PH", "ID")
 class Customer:
     customer_id: str
     home_country: str
+    # The one foreign country they sometimes pay in (holidays, cross-border
+    # commute). A fixed country, not a random one per purchase: real people
+    # don't pay in Sweden and then in Italy four minutes later.
+    travel_country: str
     devices: tuple[str, ...]  # devices[0] is the one they use most
     favourite_categories: tuple[str, ...]  # everyday categories they mostly buy in
     spend_multiplier: float  # 0.5 = frugal, 2.5 = big spender
@@ -72,16 +76,20 @@ def make_customers(n: int, seed: int) -> list[Customer]:
     normal history the main producer has already been building.
     """
     rng = random.Random(seed)
-    return [
-        Customer(
-            customer_id=f"cust_{i:04d}",
-            home_country=rng.choice(HOME_COUNTRIES),
-            devices=tuple(_new_device_id(rng) for _ in range(rng.randint(1, 2))),
-            favourite_categories=tuple(rng.sample(EVERYDAY, k=3)),
-            spend_multiplier=round(rng.uniform(0.5, 2.5), 2),
+    customers = []
+    for i in range(n):
+        home, travel = rng.sample(HOME_COUNTRIES, k=2)
+        customers.append(
+            Customer(
+                customer_id=f"cust_{i:04d}",
+                home_country=home,
+                travel_country=travel,
+                devices=tuple(_new_device_id(rng) for _ in range(rng.randint(1, 2))),
+                favourite_categories=tuple(rng.sample(EVERYDAY, k=3)),
+                spend_multiplier=round(rng.uniform(0.5, 2.5), 2),
+            )
         )
-        for i in range(n)
-    ]
+    return customers
 
 
 def normal_transaction(customer: Customer, at: datetime, rng: random.Random) -> Transaction:
@@ -93,9 +101,9 @@ def normal_transaction(customer: Customer, at: datetime, rng: random.Random) -> 
         category = rng.choice(EVERYDAY)
     else:
         category = rng.choice(customer.favourite_categories)
-    # ~2% of purchases happen abroad (holidays). A single foreign payment is
-    # normal, so the detector must not flag one on its own.
-    country = customer.home_country if rng.random() < 0.98 else rng.choice(HOME_COUNTRIES)
+    # ~2% of purchases happen abroad. Paying in one foreign country is
+    # normal, so the detector must not flag it on its own.
+    country = customer.home_country if rng.random() < 0.98 else customer.travel_country
     device = customer.devices[0] if rng.random() < 0.9 else rng.choice(customer.devices)
     return _transaction(
         customer,

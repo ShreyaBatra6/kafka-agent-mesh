@@ -38,6 +38,8 @@ def test_normal_traffic_matches_the_customer_profile(customer, rng):
 
     home_share = sum(t.country == customer.home_country for t in txns) / len(txns)
     assert home_share > 0.95
+    # Normal travel never looks like country hopping.
+    assert {t.country for t in txns} == {customer.home_country, customer.travel_country}
     assert all(t.device_id in customer.devices for t in txns)
     assert all(t.customer_id == customer.customer_id for t in txns)
     assert all(t.merchant in CATEGORIES[t.merchant_category].merchants for t in txns)
