@@ -31,8 +31,9 @@ up: ## Start Kafka, wait until healthy, create topics
 down: ## Stop Kafka (data is kept in the volume)
 	$(COMPOSE) down
 
-reset: ## Stop Kafka, DELETE all data, start fresh
+reset: ## Stop Kafka, DELETE all data (incl. processed-ID stores), start fresh
 	$(COMPOSE) down --volumes
+	rm -f data/processed-*.sqlite3
 	$(MAKE) up
 
 logs: ## Follow Kafka logs (Ctrl+C to stop)
