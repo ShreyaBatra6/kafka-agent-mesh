@@ -14,6 +14,8 @@ dependencies = [
     "langgraph>=1.2",          # agent graphs (nodes, edges, state)
     "langchain-core>=1.8",     # chat model / tool / message abstractions
     "langchain-ollama>=1.2",   # default LLM provider: local, free
+    "chromadb>=1.5",           # embedded vector store for the policy documents
+    "sentence-transformers>=6.3",  # local embeddings (pulls in PyTorch)
 ]
 
 [project.optional-dependencies]
@@ -39,5 +41,8 @@ select = ["E", "F", "I", "UP", "B", "SIM"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-markers = ["integration: needs a running Kafka broker (make up)"]
-addopts = "-m 'not integration'"
+markers = [
+    "integration: needs a running Kafka broker (make up)",
+    "slow: loads the embedding model (downloads ~90 MB on first run)",
+]
+addopts = "-m 'not integration and not slow'"
