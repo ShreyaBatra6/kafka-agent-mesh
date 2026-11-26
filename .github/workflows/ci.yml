@@ -1,0 +1,41 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - run: pip install "ruff==0.17.6"
+      - run: ruff check .
+      - run: ruff format --check .
+
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+          cache: pip
+      # sentence-transformers depends on PyTorch. Without this step pip installs
+      # the default Linux build with CUDA (~2.5 GB); tests only need the CPU one.
+      - name: Install CPU-only PyTorch
+        run: pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Install project
+        run: pip install -e ".[dev,groq]"
+      # Unit tests need no Kafka, no LLM and no API key: fake clients and
+      # scripted LLMs. (Integration and retrieval-quality tests are marked and
+      # skipped by default; run them locally with `make test-slow`.)
+      - name: Run tests
+        run: pytest
