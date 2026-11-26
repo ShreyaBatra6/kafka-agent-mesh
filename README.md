@@ -15,8 +15,9 @@ Requires Docker and GNU make (on Windows, run make from Git Bash).
 make up                              # start Kafka (KRaft) and create topics
 make install PYTHON=python3.11       # create .venv with the project + dev tools
 make test                            # unit tests
-make producer                        # stream synthetic card transactions
-make inject PATTERN=velocity_burst   # in a 2nd terminal: play one fraud pattern
+make detector                        # terminal 1: rules over transactions -> alerts
+make producer                        # terminal 2: stream synthetic card transactions
+make inject PATTERN=velocity_burst   # terminal 3: play one fraud pattern
 make down                            # stop (data kept); `make reset` wipes everything
 ```
 

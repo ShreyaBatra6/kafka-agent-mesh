@@ -71,7 +71,9 @@ src/agent_mesh/
   reliability.py retry, DLQ, idempotency (stage 6)
   producer/      generator.py (pure: customers, normal traffic, fraud PATTERNS),
                  service.py (run/inject loops), __main__.py (CLI)
-  detector/ investigator/ policy/ api/ dashboard/
+  detector/      rules.py (pure rules + RuleConfig thresholds), engine.py (per-customer
+                 windows, cooldown, alert creation), service.py (consume -> engine -> publish)
+  investigator/ policy/ api/ dashboard/
 policies/        markdown policy docs (POL-001..)
 eval/            precision/recall + latency script
 tests/           unit tests; tests/integration needs a running Kafka
@@ -85,9 +87,14 @@ data/            gitignored runtime data (Chroma, SQLite), always rebuildable
   `service.py` (Kafka loop) and pure logic modules that hold no Kafka code.
 - Every service shuts down gracefully through `shutdown.install_stop_handler()`
   (producers flush; consumers commit and close).
-- Generator realism is tuned by simulation. Normal traffic should trip the
-  amount rule on about 0.1% of transactions, because the total alert rate must
-  stay below what the LLM agents can process.
+- Generator realism and detector thresholds are tuned by backtesting the real
+  generator through the real engine. `tests/test_engine.py::test_backtest_on_generated_traffic`
+  guards the result: at least 90% of injected fraud caught and under 1 false
+  alert per minute at 5 tx/s, because every alert costs LLM calls. Re-check it
+  after changing any threshold or the generator.
+- Detector rules use event time (transaction timestamps), never the wall clock.
+  The detector cooldown must be at least as long as the longest rule window,
+  or the same evidence fires the rule twice.
 - Config goes through `config.py` (pydantic-settings). Don't scatter `os.environ`.
 - Rule and window logic are pure functions, so they're easy to unit test.
 - Comments explain *why*, not what. Only add an abstraction once it's needed twice.
@@ -111,6 +118,7 @@ make install  create .venv (PYTHON="py -V:Astral/CPython3.11.17" on this machine
 make test / make lint / make fmt
 make producer                                   stream transactions
 make inject PATTERN=velocity_burst [CUSTOMER=cust_0042]
+make detector                                   transactions -> alerts
 ```
 
 ## Windows gotchas
@@ -131,7 +139,7 @@ make inject PATTERN=velocity_burst [CUSTOMER=cust_0042]
 
 1. Infrastructure: Kafka KRaft, topic script, Makefile — **done**
 2. Transaction producer with injectable fraud patterns — **done**
-3. Detector service (rules + per-customer window) + unit tests
+3. Detector service (rules + per-customer window) + unit tests — **done**
 4. Investigator agent (LangGraph + history tools)
 5. Policy agent (LangGraph + RAG over Chroma)
 6. Reliability: retries, DLQ, idempotency, manual commits, structured logs
