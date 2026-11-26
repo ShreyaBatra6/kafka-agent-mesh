@@ -1,70 +1,78 @@
-"""Policy service: investigations -> retrieve policy -> decide -> guardrails -> decisions."""
+"""Policy service: investigations -> retrieve policy -> decide -> guardrails -> decisions.
+
+Same reliability pattern as the investigator: invalid input -> DLQ, skip
+investigation IDs already decided, retry the LLM with backoff, publish and
+confirm before marking processed, commit last.
+"""
 
 import time
+from collections import Counter
 
 import structlog
 from confluent_kafka import Message
-from pydantic import ValidationError
+from structlog.contextvars import bind_contextvars
 
 from agent_mesh import topics
 from agent_mesh.config import Settings
-from agent_mesh.kafka import make_consumer, make_producer, publish, run_worker
+from agent_mesh.kafka import Publisher, make_consumer, run_worker
 from agent_mesh.llm import describe, get_chat_model
 from agent_mesh.policy.graph import PolicyAgent
 from agent_mesh.policy.knowledge import PolicyStore
+from agent_mesh.reliability import ProcessedStore, call_with_retries, parse_event
 from agent_mesh.schemas import Investigation
 from agent_mesh.shutdown import install_stop_handler
 
 log = structlog.get_logger(__name__)
 
-GROUP_ID = "policy"
+SERVICE = "policy"
 
 
 def run(settings: Settings) -> None:
     stop = install_stop_handler()
-    log.info("loading policy index and embedding model...")
+    log.info("loading policy index and embedding model")
     agent = PolicyAgent.from_llm(get_chat_model(settings), PolicyStore(), settings)
-    producer = make_producer(settings, client_id="policy")
-    consumer = make_consumer(settings, group_id=GROUP_ID, client_id="policy")
-    counts = {"BLOCK": 0, "REVIEW": 0, "ALLOW": 0, "failed": 0}
+    processed = ProcessedStore.for_service(SERVICE)
+    publisher = Publisher(settings, client_id=SERVICE)
+    consumer = make_consumer(settings, group_id=SERVICE, client_id=SERVICE)
+    counts: Counter[str] = Counter()
 
     def handle(msg: Message) -> None:
-        try:
-            investigation = Investigation.model_validate_json(msg.value())
-        except ValidationError as exc:
-            log.error(
-                "skipping invalid investigation at offset %d: %s",
-                msg.offset(),
-                exc.errors()[0]["msg"],
-            )
+        investigation = parse_event(msg, Investigation)
+        bind_contextvars(
+            alert_id=investigation.alert_id,
+            customer_id=investigation.customer_id,
+            investigation_id=investigation.investigation_id,
+        )
+        if processed.seen(investigation.investigation_id):
+            counts["duplicates"] += 1
+            log.info("duplicate investigation skipped")
             return
 
         started = time.perf_counter()
-        try:
-            decision = agent.decide(investigation)
-        except Exception:
-            # Skipped for now; stage 6 adds retries and the dead-letter topic.
-            counts["failed"] += 1
-            log.exception("decision failed for alert %s, skipped", investigation.alert_id)
-            return
-
-        publish(producer, topics.DECISIONS, decision, key=decision.customer_id)
-        counts[decision.verdict] += 1
-        log.warning(
-            "DECISION %s %s (risk %.2f) in %.1fs citing %s%s",
-            decision.customer_id,
-            decision.verdict,
-            investigation.risk_score,
-            time.perf_counter() - started,
-            ", ".join(c.section_id for c in decision.citations) or "nothing",
-            f" | guardrails: {'; '.join(decision.guardrails)}" if decision.guardrails else "",
+        decision = call_with_retries(
+            lambda: agent.decide(investigation),
+            attempts=settings.llm_max_attempts,
+            what="decision",
+        )
+        publisher.publish(topics.DECISIONS, decision, key=decision.customer_id)
+        publisher.confirm()
+        processed.add(investigation.investigation_id)
+        counts[decision.verdict.value] += 1
+        log.info(
+            "decided",
+            verdict=decision.verdict.value,
+            risk=investigation.risk_score,
+            duration_s=round(time.perf_counter() - started, 2),
+            citations=[c.section_id for c in decision.citations],
+            guardrails=decision.guardrails,
         )
 
-    log.info(
-        "consuming '%s' as group '%s' with %s", topics.INVESTIGATIONS, GROUP_ID, describe(settings)
-    )
+    log.info("consuming", topic=topics.INVESTIGATIONS, group=SERVICE, model=describe(settings))
     try:
-        run_worker(consumer, [topics.INVESTIGATIONS], handle, stop)
+        run_worker(
+            consumer, [topics.INVESTIGATIONS], handle, stop, publisher=publisher, service=SERVICE
+        )
     finally:
-        producer.flush(10)
-        log.info("stopped: %s", counts)
+        publisher.close()
+        processed.close()
+        log.info("stopped", **dict(counts))

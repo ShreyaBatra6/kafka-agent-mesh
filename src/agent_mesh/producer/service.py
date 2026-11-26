@@ -18,11 +18,10 @@ from collections.abc import Iterable
 from datetime import UTC, datetime
 
 import structlog
-from confluent_kafka import Producer
 
 from agent_mesh import topics
 from agent_mesh.config import Settings
-from agent_mesh.kafka import make_producer, publish
+from agent_mesh.kafka import Publisher
 from agent_mesh.producer.generator import PATTERNS, make_customers, normal_transaction
 from agent_mesh.schemas import Transaction
 from agent_mesh.shutdown import install_stop_handler
@@ -59,10 +58,12 @@ class Schedule:
         return len(self._heap)
 
 
-def send(producer: Producer, txn: Transaction) -> None:
+def send(publisher: Publisher, txn: Transaction) -> None:
     # Key = customer_id, so all of one customer's transactions go to the same
     # partition, in order. The detector's per-customer window relies on that.
-    publish(producer, topics.TRANSACTIONS, txn, key=txn.customer_id)
+    # Fire-and-forget while streaming (no per-message confirm): the source of
+    # the pipeline has no input offset to protect. Leftovers are flushed on exit.
+    publisher.publish(topics.TRANSACTIONS, txn, key=txn.customer_id)
 
 
 def run(settings: Settings) -> None:
@@ -70,7 +71,7 @@ def run(settings: Settings) -> None:
     # Unseeded on purpose: traffic differs on every run. Only the customer
     # base is fixed by the seed.
     rng = random.Random()
-    producer = make_producer(settings, client_id="producer")
+    producer = Publisher(settings, client_id="producer")
     schedule = Schedule()
 
     interval = 1.0 / settings.producer_rate
@@ -94,14 +95,19 @@ def run(settings: Settings) -> None:
                 pattern, victim = rng.choice(sorted(PATTERNS)), rng.choice(customers)
                 txns = PATTERNS[pattern](victim, now, rng)
                 schedule.add(txns)
-                log.warning("FRAUD %s -> %s (%d txns)", pattern, victim.customer_id, len(txns))
+                log.warning(
+                    "fraud injected",
+                    pattern=pattern,
+                    customer_id=victim.customer_id,
+                    transactions=len(txns),
+                )
 
             for txn in schedule.pop_due(now):
                 send(producer, txn)
                 sent += 1
 
             if time.monotonic() - last_report >= REPORT_EVERY_SECONDS:
-                log.info("sent %d transactions (%d fraud txns scheduled)", sent, len(schedule))
+                log.info("throughput", sent=sent, fraud_scheduled=len(schedule))
                 last_report = time.monotonic()
 
             # Pace against a fixed timeline. Sleeping a flat `interval` would
@@ -130,10 +136,14 @@ def inject(settings: Settings, pattern: str, customer_id: str | None = None) -> 
     txns = PATTERNS[pattern](customer, datetime.now(UTC), rng)
     span = (txns[-1].timestamp - txns[0].timestamp).total_seconds()
     log.warning(
-        "FRAUD %s -> %s: %d txns over %.0fs", pattern, customer.customer_id, len(txns), span
+        "fraud injected",
+        pattern=pattern,
+        customer_id=customer.customer_id,
+        transactions=len(txns),
+        over_s=round(span),
     )
 
-    producer = make_producer(settings, client_id="producer-inject")
+    producer = Publisher(settings, client_id="producer-inject")
     sent = 0
     stop = install_stop_handler()
     try:
@@ -155,10 +165,10 @@ def inject(settings: Settings, pattern: str, customer_id: str | None = None) -> 
         _flush(producer, sent)
 
 
-def _flush(producer: Producer, sent: int) -> None:
+def _flush(producer: Publisher, sent: int) -> None:
     # produce() only buffers locally, so without flush() any messages still
     # in the buffer would be lost when the process exits.
-    undelivered = producer.flush(10)
+    undelivered = producer.close()
     if undelivered:
-        log.error("%d messages were not delivered", undelivered)
-    log.info("done: %d sent", sent - undelivered)
+        log.error("messages not delivered", undelivered=undelivered)
+    log.info("done", sent=sent - undelivered)

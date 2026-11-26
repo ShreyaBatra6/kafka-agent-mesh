@@ -3,71 +3,66 @@
 Runs on every transaction, so it must stay cheap: no LLM, no I/O besides
 Kafka. Only the small fraction of transactions that trip a rule become alerts
 and reach the (expensive) LLM agents.
+
+Reliability: invalid transactions go to the DLQ; offsets are committed after
+any alert is delivered (run_worker). No processed-ID store is needed here: the
+engine already ignores a redelivered transaction it still holds in its window,
+and alert IDs are derived from the transaction, so a duplicate alert that
+slips through (e.g. after a restart) is skipped by the investigator.
 """
 
 import time
 
 import structlog
 from confluent_kafka import Message
-from pydantic import ValidationError
+from structlog.contextvars import bind_contextvars
 
 from agent_mesh import topics
 from agent_mesh.config import Settings
 from agent_mesh.detector.engine import DetectionEngine
-from agent_mesh.kafka import make_consumer, make_producer, publish, run_worker
+from agent_mesh.kafka import Publisher, make_consumer, run_worker
+from agent_mesh.reliability import parse_event
 from agent_mesh.schemas import Transaction
 from agent_mesh.shutdown import install_stop_handler
 
 log = structlog.get_logger(__name__)
 
-GROUP_ID = "detector"
+SERVICE = "detector"
 REPORT_EVERY_SECONDS = 10
 
 
 def run(settings: Settings) -> None:
     engine = DetectionEngine()
-    producer = make_producer(settings, client_id="detector")
-    consumer = make_consumer(settings, group_id=GROUP_ID, client_id="detector")
+    publisher = Publisher(settings, client_id=SERVICE)
+    consumer = make_consumer(settings, group_id=SERVICE, client_id=SERVICE)
     stop = install_stop_handler()
-    counts = {"transactions": 0, "alerts": 0, "invalid": 0}
+    counts = {"transactions": 0, "alerts": 0}
     last_report = time.monotonic()
 
     def handle(msg: Message) -> None:
         nonlocal last_report
-        try:
-            txn = Transaction.model_validate_json(msg.value())
-        except ValidationError as exc:
-            # A "poison" message: retrying would fail forever, so skip it.
-            # Stage 6 sends these to the dead-letter topic instead.
-            counts["invalid"] += 1
-            log.error(
-                "skipping invalid message %s[%d]@%d: %s",
-                msg.topic(),
-                msg.partition(),
-                msg.offset(),
-                exc.errors()[0]["msg"],
-            )
-            return
-
+        txn = parse_event(msg, Transaction)
         counts["transactions"] += 1
         alert = engine.process(txn)
         if alert is not None:
-            publish(producer, topics.ALERTS, alert, key=alert.customer_id)
+            bind_contextvars(alert_id=alert.alert_id, customer_id=alert.customer_id)
+            publisher.publish(topics.ALERTS, alert, key=alert.customer_id)
+            publisher.confirm()
             counts["alerts"] += 1
-            log.warning(
-                "ALERT %s %s: %s",
-                alert.customer_id,
-                "+".join(h.rule for h in alert.rule_hits),
-                "; ".join(h.detail for h in alert.rule_hits),
+            log.info(
+                "alert raised",
+                rules=[h.rule.value for h in alert.rule_hits],
+                detail="; ".join(h.detail for h in alert.rule_hits),
             )
-
         if time.monotonic() - last_report >= REPORT_EVERY_SECONDS:
-            log.info("processed %(transactions)d, alerts %(alerts)d, invalid %(invalid)d", counts)
+            log.info("throughput", **counts)
             last_report = time.monotonic()
 
-    log.info("consuming '%s' as group '%s' (Ctrl+C to stop)", topics.TRANSACTIONS, GROUP_ID)
+    log.info("consuming", topic=topics.TRANSACTIONS, group=SERVICE)
     try:
-        run_worker(consumer, [topics.TRANSACTIONS], handle, stop)
+        run_worker(
+            consumer, [topics.TRANSACTIONS], handle, stop, publisher=publisher, service=SERVICE
+        )
     finally:
-        producer.flush(10)
-        log.info("stopped: processed %(transactions)d, alerts %(alerts)d", counts)
+        publisher.close()
+        log.info("stopped", **counts)
