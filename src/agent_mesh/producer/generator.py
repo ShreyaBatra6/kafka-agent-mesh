@@ -69,11 +69,12 @@ class Customer:
         return medians[len(medians) // 2] * self.spend_multiplier
 
 
-def make_customers(n: int, seed: int) -> list[Customer]:
+def make_customers(n: int, seed: int, prefix: str = "cust") -> list[Customer]:
     """Same (n, seed) gives the same customers in every process.
 
     That is what lets `inject` (a separate process) target a customer whose
-    normal history the main producer has already been building.
+    normal history the main producer has already been building. The evaluation
+    uses its own prefix, so its customers never mix with live traffic.
     """
     rng = random.Random(seed)
     customers = []
@@ -81,7 +82,7 @@ def make_customers(n: int, seed: int) -> list[Customer]:
         home, travel = rng.sample(HOME_COUNTRIES, k=2)
         customers.append(
             Customer(
-                customer_id=f"cust_{i:04d}",
+                customer_id=f"{prefix}_{i:04d}",
                 home_country=home,
                 travel_country=travel,
                 devices=tuple(_new_device_id(rng) for _ in range(rng.randint(1, 2))),
