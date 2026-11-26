@@ -111,10 +111,19 @@ def lag_chart(history: list[dict]) -> alt.LayerChart:
     hover crosshair whose tooltip lists every agent's lag at that moment."""
     theme = "dark" if st.context.theme.type == "dark" else "light"
     frame = pd.DataFrame(history).melt("time", AGENTS, var_name="agent", value_name="lag")
+    # Always from 0, at least 0-5, whole numbers: in the healthy state every
+    # lag is 0, and a 0-0 range made the axis read "0.000000".
+    peak = frame["lag"].max()
+    top = max(5, int(peak) + 1) if pd.notna(peak) else 5
     hover = alt.selection_point(fields=["time"], nearest=True, on="pointerover", empty=False)
     base = alt.Chart(frame).encode(
         x=alt.X("time:T", axis=alt.Axis(format="%H:%M:%S", title=None, grid=False)),
-        y=alt.Y("lag:Q", title="messages waiting"),
+        y=alt.Y(
+            "lag:Q",
+            title="messages waiting",
+            scale=alt.Scale(domain=[0, top]),
+            axis=alt.Axis(format="d", tickMinStep=1),
+        ),
         color=alt.Color(
             "agent:N",
             scale=alt.Scale(domain=AGENTS, range=LAG_COLORS[theme]),
