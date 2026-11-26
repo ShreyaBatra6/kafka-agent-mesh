@@ -10,6 +10,8 @@ Every message on every topic is one of these models, serialised as JSON.
 Each schema is added in the stage that first produces it.
 """
 
+from enum import StrEnum
+
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 
@@ -37,3 +39,32 @@ class Transaction(Event):
     # AwareDatetime rejects timestamps without a timezone, which are a
     # classic source of bugs when services run in different zones.
     timestamp: AwareDatetime
+
+
+class RuleName(StrEnum):
+    VELOCITY_BURST = "velocity_burst"
+    COUNTRY_HOPPING = "country_hopping"
+    UNUSUAL_AMOUNT = "unusual_amount"
+
+
+class RuleHit(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    rule: RuleName
+    detail: str = Field(description="human-readable evidence, e.g. '8 transactions in 60s'")
+
+
+class Alert(Event):
+    """A transaction that tripped at least one rule. Topic: `alerts`, key: `customer_id`."""
+
+    # Deterministic: derived from trigger_transaction_id, so replaying the
+    # same transaction produces the same alert_id and downstream dedup works.
+    alert_id: str
+    customer_id: str
+    trigger_transaction_id: str
+    rule_hits: list[RuleHit] = Field(min_length=1)
+    # The customer's transactions in the last few minutes, up to and including
+    # the trigger. This is the evidence the rules looked at, carried in the
+    # event so the investigator doesn't have to look it up.
+    recent_transactions: list[Transaction]
+    created_at: AwareDatetime
