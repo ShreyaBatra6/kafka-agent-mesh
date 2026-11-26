@@ -28,11 +28,16 @@ class TopicView:
         topic_names: list[str],
         on_message: Callable[[Message], None],
         name: str,
+        from_end: bool = False,
     ) -> None:
+        """from_end=True: only messages produced after start() (e.g. the
+        evaluation collects just its own run). It is "caught up" as soon as it
+        is positioned, so wait_until_caught_up() means "ready to listen"."""
         self._settings = settings
         self._topics = topic_names
         self._on_message = on_message
         self._name = name
+        self._from_end = from_end
         self._stop = threading.Event()
         self._caught_up = threading.Event()
         self._thread = threading.Thread(target=self._run, name=name, daemon=True)
@@ -77,7 +82,9 @@ class TopicView:
             remaining: dict[tuple[str, int], int] = {}
             for tp in partitions:
                 low, high = consumer.get_watermark_offsets(tp, timeout=10)
-                if high > low:
+                if self._from_end:
+                    tp.offset = high  # start after everything already there
+                elif high > low:
                     remaining[(tp.topic, tp.partition)] = high
             consumer.assign(partitions)
             self._mark_if_caught_up(remaining)

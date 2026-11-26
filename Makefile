@@ -19,7 +19,7 @@ endif
 export MSYS_NO_PATHCONV := 1
 
 .DEFAULT_GOAL := help
-.PHONY: help up down reset logs topics install test test-slow lint fmt producer inject detector investigator ingest policy dlq dlq-replay api dashboard
+.PHONY: help up down reset logs topics install test test-slow lint fmt producer inject detector investigator ingest policy dlq dlq-replay api dashboard eval
 
 help: ## List available commands
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-8s %s\n", $$1, $$2}'
@@ -87,6 +87,9 @@ dlq-replay: ## Re-publish dead letters to their source topics (after fixing the 
 
 api: ## Read-only API on http://127.0.0.1:8000 (docs at /docs)
 	$(VENV_PY) -m agent_mesh.api
+
+eval: ## End-to-end evaluation -> eval/results.md (agents must be running; EVAL_ARGS="--per-fraud-kind 2")
+	$(VENV_PY) -m agent_mesh.evaluation $(EVAL_ARGS)
 
 dashboard: ## Streamlit dashboard on http://localhost:8501 (needs EXTRAS=...,dashboard)
 	$(VENV_PY) -m streamlit run src/agent_mesh/dashboard/app.py  # settings: .streamlit/config.toml
