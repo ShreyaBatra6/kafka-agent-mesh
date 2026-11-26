@@ -16,10 +16,12 @@ make up                                          # start Kafka (KRaft) and creat
 make install PYTHON=python3.11 EXTRAS=dev,groq   # .venv with the project, dev tools, Groq
 cp .env.example .env                             # pick LLM_PROVIDER (default: local Ollama)
 make test                                        # unit tests (no network, fake LLMs)
+make ingest                                      # embed policies/ into a local Chroma index
 make detector                        # terminal 1: rules over transactions -> alerts
 make investigator                    # terminal 2: LLM agent, alerts -> investigations
-make producer                        # terminal 3: stream synthetic card transactions
-make inject PATTERN=velocity_burst   # terminal 4: play one fraud pattern
+make policy                          # terminal 3: LLM + RAG, investigations -> decisions
+make producer                        # terminal 4: stream synthetic card transactions
+make inject PATTERN=velocity_burst   # terminal 5: play one fraud pattern
 make down                            # stop (data kept); `make reset` wipes everything
 ```
 

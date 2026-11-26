@@ -77,7 +77,11 @@ src/agent_mesh/
                  no group, no commits; reports when caught up), tools.py (profile + recent
                  transactions; signals computed in code), prompts.py, graph.py (LangGraph:
                  investigate <-> tools, budget 3, then conclude -> Findings), service.py
-  policy/ api/ dashboard/
+  policy/        knowledge.py (markdown -> section chunks 'POL-002 §2' -> Chroma; search =
+                 parent-document retrieval + pinned POL-001 §2/§3), guardrails.py (citation
+                 checks + risk bands in code), prompts.py, graph.py (workflow: retrieve ->
+                 decide -> guard), service.py; `python -m agent_mesh.policy ingest`
+  api/ dashboard/
 policies/        markdown policy docs (POL-001..)
 eval/            precision/recall + latency script
 tests/           unit tests; tests/integration needs a running Kafka
@@ -120,8 +124,34 @@ data/            gitignored runtime data (Chroma, SQLite), always rebuildable
 - Output is not deterministic even at temperature 0 (reasoning models). Check
   prompt changes with repeated runs, not one.
 - Groq free tier (as of 2026-11): 8K tokens/min, 1,000 requests/day. One
-  investigation is ~3.5-4.5K tokens, so at most ~2 per minute. Keep the alert
-  rate low for live demos (PRODUCER_RATE=2) and use Ollama for long runs.
+  investigation is ~3.5-4.5K tokens and one decision ~1.3K, so at most ~1-2
+  alerts per minute. Keep the alert rate low for live demos (PRODUCER_RATE=2)
+  and use Ollama for long runs.
+
+### Policy agent (RAG)
+- Policies live in `policies/POL-NNN-*.md`: `# POL-NNN: Title` then numbered
+  `## N. Heading` sections. Each section is one citable chunk. After editing a
+  policy, run `make ingest` (it rebuilds the index from scratch).
+- Retrieval matches on sections but returns whole policies (parent-document
+  retrieval), so rules always arrive with their exceptions. POL-001 §2/§3
+  (risk bands, when in doubt) are pinned and always in context.
+- The LLM decides; `guardrails.py` bounds it: citations must be retrieved
+  sections, no valid citation -> REVIEW, BLOCK needs risk >= 0.7, ALLOW needs
+  < 0.4. Guardrail thresholds must match POL-001 §2's text.
+- Citation titles and headings are filled by code from the retrieved chunks.
+- chromadb and sentence-transformers are imported lazily (PyTorch is slow to
+  import), so unit tests stay fast. Retrieval quality is tested with real
+  embeddings under `pytest -m slow` (`make test-slow`).
+- Latency (stage 8): measure end-to-end from the Kafka record timestamp of
+  the triggering transaction (when it entered the pipeline), not from its
+  event time. In one run the injector itself sent a payment 26 s late, which
+  inflated an event-time measurement while the pipeline took ~3 s.
+- Per-rule cooldown means one incident can raise alerts on two different
+  rules (e.g. country_hopping, then unusual_amount on the last hop). That's
+  intended; grouping alerts into cases is future work.
+- CI on Linux must install CPU-only PyTorch first
+  (`--index-url https://download.pytorch.org/whl/cpu`), or pip pulls the
+  ~2.5 GB CUDA build.
 - Config goes through `config.py` (pydantic-settings). Don't scatter `os.environ`.
 - Rule and window logic are pure functions, so they're easy to unit test.
 - Comments explain *why*, not what. Only add an abstraction once it's needed twice.
@@ -148,6 +178,9 @@ make producer                                   stream transactions
 make inject PATTERN=velocity_burst [CUSTOMER=cust_0042]
 make detector                                   transactions -> alerts
 make investigator                               alerts -> investigations (LLM)
+make ingest                                     rebuild policy index (after editing policies/)
+make policy                                     investigations -> decisions (LLM + RAG)
+make test-slow                                  retrieval-quality tests, real embeddings
 ```
 
 ## Windows gotchas
@@ -170,7 +203,7 @@ make investigator                               alerts -> investigations (LLM)
 2. Transaction producer with injectable fraud patterns — **done**
 3. Detector service (rules + per-customer window) + unit tests — **done**
 4. Investigator agent (LangGraph + history tools) — **done**
-5. Policy agent (LangGraph + RAG over Chroma)
+5. Policy agent (LangGraph + RAG over Chroma) — **done**
 6. Reliability: retries, DLQ, idempotency, manual commits, structured logs
 7. FastAPI + Streamlit dashboard
 8. Evaluation: precision/recall + end-to-end latency
