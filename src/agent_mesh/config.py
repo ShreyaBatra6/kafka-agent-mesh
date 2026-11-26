@@ -5,8 +5,12 @@ This is the only module that reads the environment, so every setting is
 typed, validated at startup, and listed in one place (mirrored in .env.example).
 """
 
-from pydantic import Field
+from typing import Literal
+
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+LLMProvider = Literal["ollama", "groq", "gemini", "anthropic"]
 
 
 class Settings(BaseSettings):
@@ -24,6 +28,16 @@ class Settings(BaseSettings):
         0.001, ge=0, le=1, description="chance per transaction that a fraud pattern starts"
     )
     producer_seed: int = Field(42, description="seed for the customer base (same seed = same base)")
+
+    # LLM (only alerts ever reach the LLM, never raw transactions)
+    llm_provider: LLMProvider = "ollama"
+    llm_model: str | None = Field(None, description="override the provider's default model")
+    llm_temperature: float = Field(0.0, ge=0, le=1, description="0 = most repeatable output")
+    ollama_base_url: str = "http://localhost:11434"
+    # SecretStr: printed or logged as '**********', so keys don't leak into logs.
+    groq_api_key: SecretStr | None = None
+    google_api_key: SecretStr | None = None
+    anthropic_api_key: SecretStr | None = None
 
 
 def get_settings() -> Settings:

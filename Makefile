@@ -6,6 +6,8 @@ COMPOSE := docker compose
 # Interpreter used only to create the venv (needs 3.11+). Override it, e.g.
 #   make install PYTHON="py -V:Astral/CPython3.11.17"
 PYTHON ?= python3
+# Optional extras to install, e.g. make install EXTRAS=dev,groq
+EXTRAS ?= dev
 ifeq ($(OS),Windows_NT)
   VENV_PY := .venv/Scripts/python.exe
 else
@@ -39,10 +41,10 @@ logs: ## Follow Kafka logs (Ctrl+C to stop)
 topics: ## Describe all topics (partitions, leader, config)
 	$(COMPOSE) exec kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:29092 --describe --exclude-internal
 
-install: ## Create .venv and install the project with dev tools
+install: ## Create .venv and install the project (EXTRAS=dev,groq for Groq)
 	$(PYTHON) -m venv .venv
 	$(VENV_PY) -m pip install --upgrade pip
-	$(VENV_PY) -m pip install -e ".[dev]"
+	$(VENV_PY) -m pip install -e ".[$(EXTRAS)]"
 
 test: ## Run unit tests
 	$(VENV_PY) -m pytest

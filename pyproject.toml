@@ -11,9 +11,16 @@ dependencies = [
     "confluent-kafka>=2.16",   # librdkafka-based client: idempotent producer, manual commits, admin API
     "pydantic>=2.14",          # message schemas
     "pydantic-settings>=2.16", # typed config from .env
+    "langgraph>=1.2",          # agent graphs (nodes, edges, state)
+    "langchain-core>=1.8",     # chat model / tool / message abstractions
+    "langchain-ollama>=1.2",   # default LLM provider: local, free
 ]
 
 [project.optional-dependencies]
+# Optional LLM providers: install only the one you use, e.g. pip install -e ".[dev,groq]"
+groq = ["langchain-groq>=1.2"]
+gemini = ["langchain-google-genai>=4.5"]
+anthropic = ["langchain-anthropic>=1.7"]
 dev = [
     "pytest>=9.2",
     "ruff>=0.17",
