@@ -22,6 +22,7 @@ make investigator                    # terminal 2: LLM agent, alerts -> investig
 make policy                          # terminal 3: LLM + RAG, investigations -> decisions
 make producer                        # terminal 4: stream synthetic card transactions
 make inject PATTERN=velocity_burst   # terminal 5: play one fraud pattern
+make dlq                             # what failed and why; `make dlq-replay` after a fix
 make down                            # stop (data kept); `make reset` wipes everything
 ```
 

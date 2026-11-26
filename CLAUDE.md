@@ -127,6 +127,10 @@ data/            gitignored runtime data (Chroma, SQLite), always rebuildable
   Business events are logged with fields (`log.info("decided", verdict=...)`).
 - Console tracebacks are plain: rich tracebacks print local variables
   (including API keys).
+- DLQ replay reads only up to the DLQ's end offsets taken at start and never
+  replays PoisonMessage letters. Without both guards, a replay fed on its own
+  failures and looped one message ~300,000 times.
+- `make reset` clears Kafka *and* data/processed-*.sqlite3; they belong together.
 
 ### LLM agents
 - The LLM fills only judgment fields (e.g. `Findings`). IDs, timestamps,
