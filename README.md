@@ -12,7 +12,14 @@ through Kafka topics to investigate suspicious payment transactions.
 Requires Docker and GNU make (on Windows, run make from Git Bash).
 
 ```bash
-make up       # start Kafka (KRaft) and create topics
-make topics   # inspect them
-make down     # stop (data kept); `make reset` wipes everything
+make up                              # start Kafka (KRaft) and create topics
+make install PYTHON=python3.11       # create .venv with the project + dev tools
+make test                            # unit tests
+make producer                        # stream synthetic card transactions
+make inject PATTERN=velocity_burst   # in a 2nd terminal: play one fraud pattern
+make down                            # stop (data kept); `make reset` wipes everything
 ```
+
+Fraud patterns: `velocity_burst` (card testing), `country_hopping` (cloned
+card), `unusual_amount` (account-takeover cash-out). Settings are in
+[.env.example](.env.example).

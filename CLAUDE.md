@@ -65,9 +65,13 @@ src/agent_mesh/
   schemas.py     all message models
   topics.py      topic name constants
   kafka.py       producer/consumer helpers + shared run_worker() loop
+  shutdown.py    SIGINT/SIGTERM/SIGBREAK -> Event; loops use stop.wait(), never time.sleep()
+  log.py         logging setup (structlog JSON in stage 6)
   llm.py         get_chat_model() provider factory
-  log.py, reliability.py   structured logging, retry, DLQ, idempotency
-  producer/ detector/ investigator/ policy/ api/ dashboard/
+  reliability.py retry, DLQ, idempotency (stage 6)
+  producer/      generator.py (pure: customers, normal traffic, fraud PATTERNS),
+                 service.py (run/inject loops), __main__.py (CLI)
+  detector/ investigator/ policy/ api/ dashboard/
 policies/        markdown policy docs (POL-001..)
 eval/            precision/recall + latency script
 tests/           unit tests; tests/integration needs a running Kafka
@@ -77,13 +81,21 @@ data/            gitignored runtime data (Chroma, SQLite), always rebuildable
 ## Conventions
 
 - Python 3.11+, `src/` layout, package `agent_mesh`. Each service runs with
-  `python -m agent_mesh.<service>`.
+  `python -m agent_mesh.<service>`, split into `__main__.py` (CLI),
+  `service.py` (Kafka loop) and pure logic modules that hold no Kafka code.
+- Every service shuts down gracefully through `shutdown.install_stop_handler()`
+  (producers flush; consumers commit and close).
+- Generator realism is tuned by simulation. Normal traffic should trip the
+  amount rule on about 0.1% of transactions, because the total alert rate must
+  stay below what the LLM agents can process.
 - Config goes through `config.py` (pydantic-settings). Don't scatter `os.environ`.
 - Rule and window logic are pure functions, so they're easy to unit test.
 - Comments explain *why*, not what. Only add an abstraction once it's needed twice.
 - Ruff for lint and format, pytest for tests.
 - Small commits with conventional prefixes (`feat`, `fix`, `build`, `docs`,
   `test`, `chore`) and a scope where useful, e.g. `feat(detector): ...`.
+  The repo owner is the only author: never add `Co-Authored-By` or other
+  AI attribution lines to commits or PRs.
 - Work happens in stages. After each stage, stop, explain how to run and test
   it, and wait for the go-ahead.
 
@@ -95,6 +107,10 @@ make down     stop Kafka, keep data
 make reset    stop Kafka and delete all data, then start fresh
 make logs     follow container logs
 make topics   describe all topics
+make install  create .venv (PYTHON="py -V:Astral/CPython3.11.17" on this machine)
+make test / make lint / make fmt
+make producer                                   stream transactions
+make inject PATTERN=velocity_burst [CUSTOMER=cust_0042]
 ```
 
 ## Windows gotchas
@@ -106,11 +122,15 @@ make topics   describe all topics
   A CRLF script fails inside the container.
 - Plain `python` may be 3.9 on this machine, so create the venv with a 3.11
   interpreter.
+- The venv's `python.exe` on Windows is a launcher that starts the real
+  interpreter as a child. Signals sent from Git Bash (`timeout -s INT`, `kill`)
+  reach only the launcher, so to test shutdown use `CTRL_BREAK_EVENT` on a
+  new process group.
 
 ## Stage status
 
 1. Infrastructure: Kafka KRaft, topic script, Makefile — **done**
-2. Transaction producer with injectable fraud patterns
+2. Transaction producer with injectable fraud patterns — **done**
 3. Detector service (rules + per-customer window) + unit tests
 4. Investigator agent (LangGraph + history tools)
 5. Policy agent (LangGraph + RAG over Chroma)
