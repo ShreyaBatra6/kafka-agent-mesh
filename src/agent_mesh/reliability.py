@@ -28,14 +28,16 @@ from typing import TypeVar
 
 import structlog
 from confluent_kafka import Message
+from pydantic import ValidationError
 from tenacity import Retrying, retry_if_exception, stop_after_attempt, wait_exponential_jitter
 from tenacity.wait import wait_base
 
-from agent_mesh.schemas import DeadLetter
+from agent_mesh.schemas import DeadLetter, Event
 
 log = structlog.get_logger(__name__)
 
 T = TypeVar("T")
+E = TypeVar("E", bound=Event)
 
 DATA_DIR = Path("data")
 # 401/403: bad credentials. 404: the model doesn't exist. Configuration
@@ -45,6 +47,14 @@ FATAL_STATUS_CODES = {401, 403, 404}
 
 class PoisonMessage(Exception):
     """The message itself is invalid, so no retry can help. Goes straight to the DLQ."""
+
+
+def parse_event(msg: Message, model: type[E]) -> E:
+    """Deserialise a message, turning schema failures into PoisonMessage."""
+    try:
+        return model.model_validate_json(msg.value())
+    except ValidationError as exc:
+        raise PoisonMessage(f"not a valid {model.__name__}: {exc.errors()[0]['msg']}") from exc
 
 
 class RetriesExhausted(Exception):

@@ -9,12 +9,20 @@ import threading
 from collections.abc import Callable
 
 import structlog
-from confluent_kafka import Consumer, KafkaError, Message, Producer, TopicPartition
+from confluent_kafka import Consumer, KafkaError, KafkaException, Message, Producer, TopicPartition
+from structlog.contextvars import bind_contextvars, clear_contextvars
 
+from agent_mesh import topics
 from agent_mesh.config import Settings
+from agent_mesh.reliability import dead_letter, is_fatal
 from agent_mesh.schemas import Event
 
 log = structlog.get_logger(__name__)
+
+
+class DeliveryError(Exception):
+    """Output could not be delivered to Kafka. An infrastructure problem, not a
+    bad message: the service stops without committing, so nothing is lost."""
 
 
 def make_producer(settings: Settings, client_id: str) -> Producer:
@@ -35,30 +43,50 @@ def make_producer(settings: Settings, client_id: str) -> Producer:
     )
 
 
-def publish(producer: Producer, topic: str, event: Event, key: str) -> None:
-    """Queue `event` as JSON on `topic`, partitioned by `key`.
+class Publisher:
+    """A producer that can confirm delivery.
 
-    Asynchronous: this returns before the broker has confirmed anything. The
-    result arrives later in `_on_delivery`, which only runs inside
-    producer.poll() or producer.flush().
+    publish() is asynchronous: it only queues the message, and the broker's
+    answer arrives later in a callback. confirm() blocks until everything
+    published so far is acknowledged and raises DeliveryError if anything
+    failed. Consumers call it before committing the input offset that caused
+    the output; otherwise a crash could lose the output for good.
     """
-    value = event.model_dump_json().encode()
-    while True:
-        try:
-            producer.produce(topic, key=key.encode(), value=value, on_delivery=_on_delivery)
-            break
-        except BufferError:
-            # The local send queue is full (broker slow or unreachable). Block
-            # briefly while serving delivery callbacks to free space, then
-            # retry, rather than dropping the message.
-            log.warning("producer queue full, waiting for the broker")
-            producer.poll(1.0)
-    producer.poll(0)  # serve callbacks for earlier sends without blocking
 
+    def __init__(self, settings: Settings, client_id: str) -> None:
+        self._producer = make_producer(settings, client_id)
+        self._failures: list[str] = []
 
-def _on_delivery(err: KafkaError | None, msg: Message) -> None:
-    if err is not None:
-        log.error("delivery failed: topic=%s key=%s error=%s", msg.topic(), msg.key(), err)
+    def publish(self, topic: str, event: Event, key: str) -> None:
+        value = event.model_dump_json().encode()
+        while True:
+            try:
+                self._producer.produce(
+                    topic, key=key.encode(), value=value, on_delivery=self._on_delivery
+                )
+                break
+            except BufferError:
+                # The local send queue is full (broker slow or unreachable).
+                # Serve delivery callbacks to free space, then retry, rather
+                # than dropping the message.
+                log.warning("producer queue full, waiting for the broker")
+                self._producer.poll(1.0)
+        self._producer.poll(0)  # serve callbacks for earlier sends without blocking
+
+    def confirm(self, timeout: float = 10.0) -> None:
+        undelivered = self._producer.flush(timeout)
+        failures, self._failures = self._failures, []
+        if undelivered or failures:
+            raise DeliveryError(f"{undelivered} undelivered; failures: {failures}")
+
+    def close(self, timeout: float = 10.0) -> int:
+        """Flush what's left; returns how many messages could not be delivered."""
+        return self._producer.flush(timeout)
+
+    def _on_delivery(self, err: KafkaError | None, msg: Message) -> None:
+        if err is not None:
+            self._failures.append(f"{msg.topic()}: {err}")
+            log.error("delivery failed", topic=msg.topic(), error=str(err))
 
 
 def make_consumer(settings: Settings, group_id: str, client_id: str) -> Consumer:
@@ -74,23 +102,39 @@ def make_consumer(settings: Settings, group_id: str, client_id: str) -> Consumer
             # first run). "earliest" processes everything still retained;
             # "latest" would silently skip messages produced before that.
             "auto.offset.reset": "earliest",
-            # Stages 3-5: the client commits offsets in the background every
-            # 5 s. Simple, but a crash can lose messages (committed before they
-            # were processed) or repeat them (processed, not yet committed).
-            # Stage 6 switches to manual commits after successful processing.
-            "enable.auto.commit": True,
+            # Manual commits: run_worker commits an offset only after the
+            # message's output is delivered (at-least-once). Auto-commit runs
+            # on a timer and can commit a message before it was processed, so
+            # a crash in between would lose it.
+            "enable.auto.commit": False,
+            # Kafka checks two things: heartbeats from a background thread
+            # (session.timeout.ms: "is the process alive?") and the time between
+            # polls ("is it making progress?"). Retrying an LLM call with
+            # backoff can take minutes, longer than the 5 min default, which
+            # would get the consumer kicked out of its group mid-retry.
+            "max.poll.interval.ms": 600_000,
         }
     )
 
 
 def run_worker(
     consumer: Consumer,
-    topics: list[str],
+    subscribe_to: list[str],
     handle: Callable[[Message], None],
     stop: threading.Event,
+    *,
+    publisher: Publisher,
+    service: str,
 ) -> None:
-    """The consume loop every service shares: poll -> handle -> repeat, until stopped."""
-    consumer.subscribe(topics, on_assign=_log_assigned, on_revoke=_log_revoked)
+    """The consume loop every service shares.
+
+    For each message: `handle` processes it, publishes its output and confirms
+    delivery; then its offset is committed. If handling fails, the message is
+    published to the DLQ and committed: one bad message must not block its
+    partition forever. Fatal errors (bad credentials, Kafka unreachable) stop
+    the service without committing, so the message is reprocessed after a fix.
+    """
+    consumer.subscribe(subscribe_to, on_assign=_log_assigned, on_revoke=_log_revoked)
     try:
         while not stop.is_set():
             # Blocks for up to 1 s waiting for a message. The timeout is what
@@ -101,13 +145,46 @@ def run_worker(
             if msg.error():
                 # Mostly transient (e.g. broker restarting); librdkafka
                 # reconnects by itself, so log and keep polling.
-                log.error("consumer error: %s", msg.error())
+                log.error("consumer error", error=str(msg.error()))
                 continue
-            handle(msg)
+            # Fresh log context per message. Handlers add their IDs with
+            # bind_contextvars (not a `with` block), so the IDs are still bound
+            # if handling fails and the "dead-lettered" line below is logged.
+            clear_contextvars()
+            bind_contextvars(topic=msg.topic(), partition=msg.partition(), offset=msg.offset())
+            try:
+                handle(msg)
+            except Exception as exc:
+                if is_fatal(exc) or isinstance(exc, DeliveryError):
+                    log.critical("fatal error, stopping without committing", error=repr(exc))
+                    raise
+                letter = dead_letter(msg, service, exc)
+                publisher.publish(topics.DLQ, letter, key=letter.original_key or "")
+                publisher.confirm()
+                log.error(
+                    "dead-lettered",
+                    error_type=letter.error_type,
+                    attempts=letter.attempts,
+                    error=letter.error_message[:300],
+                )
+            _commit(consumer, msg)
     finally:
-        # Commits final offsets and leaves the group, so the broker reassigns
-        # our partitions right away instead of waiting for a session timeout.
+        clear_contextvars()
+        # Leaves the group, so the broker reassigns our partitions right away
+        # instead of waiting for a session timeout.
         consumer.close()
+
+
+def _commit(consumer: Consumer, msg: Message) -> None:
+    # Synchronous: when this returns, the broker has stored the offset. At our
+    # rates that's cheap; at high throughput you'd commit every N messages or
+    # asynchronously, accepting more reprocessing after a crash.
+    try:
+        consumer.commit(message=msg, asynchronous=False)
+    except KafkaException as exc:
+        # E.g. our partitions were reassigned during a long LLM call. The new
+        # owner will redeliver the message; idempotency makes that harmless.
+        log.warning("offset commit failed, message will be redelivered", error=str(exc))
 
 
 def _log_assigned(_consumer: Consumer, partitions: list[TopicPartition]) -> None:
