@@ -279,5 +279,6 @@ LOG_FORMAT=console make investigator            readable logs instead of JSON li
 5. Policy agent (LangGraph + RAG over Chroma) — **done**
 6. Reliability: retries, DLQ, idempotency, manual commits, structured logs — **done**
 7. FastAPI + Streamlit dashboard — **done**
-8. Evaluation: precision/recall + end-to-end latency
+8. Evaluation: precision/recall + end-to-end latency — **done** (harness verified with a
+   small smoke run; full `make eval` pending a fresh Groq daily quota)
 9. Polish: README, diagram, CI
