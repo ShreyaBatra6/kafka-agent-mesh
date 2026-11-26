@@ -31,15 +31,16 @@ from agent_mesh.config import Settings
 from agent_mesh.investigator.history import HistoryStore
 from agent_mesh.investigator.prompts import CONCLUDE_PROMPT, SYSTEM_PROMPT, format_alert
 from agent_mesh.investigator.tools import make_tools
-from agent_mesh.llm import STRUCTURED_OUTPUT_METHOD, describe
+from agent_mesh.llm import STRUCTURED_OUTPUT, describe
 from agent_mesh.schemas import Alert, Investigation, derived_id
 
 MAX_TOOL_ROUNDS = 3
 
 
+# What the LLM must return. The docstring and field descriptions are sent to
+# the model as part of the JSON schema, so they are written as instructions.
 class Findings(BaseModel):
-    """What the LLM must return. Field descriptions are sent to the model as
-    part of the schema, so they double as instructions."""
+    """Your conclusion about the alert."""
 
     risk_score: float = Field(
         ge=0, le=1, description="0.0-0.3 likely legitimate, 0.3-0.7 unclear, 0.7-1.0 likely fraud"
@@ -114,8 +115,7 @@ class Investigator:
         cls, llm: BaseChatModel, store: HistoryStore, settings: Settings
     ) -> "Investigator":
         tools = make_tools(store)
-        method = STRUCTURED_OUTPUT_METHOD[settings.llm_provider]
-        concluder = llm.with_structured_output(Findings, method=method)
+        concluder = llm.with_structured_output(Findings, **STRUCTURED_OUTPUT[settings.llm_provider])
         return cls(build_graph(llm.bind_tools(tools), concluder, tools), model=describe(settings))
 
     def investigate(self, alert: Alert) -> Investigation:

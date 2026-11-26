@@ -20,15 +20,17 @@ DEFAULT_MODELS = {
 }
 
 
-# How to ask each provider for schema-shaped output. json_schema makes the
-# provider constrain output to the schema itself. Function calling instead
-# disguises the schema as a tool, and some open models get the tool name wrong
-# (gpt-oss on Groq called 'findings' instead of 'Findings' and was rejected).
-STRUCTURED_OUTPUT_METHOD = {
-    "ollama": "json_schema",
-    "groq": "json_schema",
-    "gemini": "json_schema",
-    "anthropic": "function_calling",
+# How to ask each provider for schema-shaped output (kwargs for
+# with_structured_output). json_schema makes the provider constrain output to
+# the schema itself. Function calling instead disguises the schema as a tool,
+# and gpt-oss on Groq called it 'findings' instead of 'Findings' (rejected).
+# Groq's json_schema is best-effort unless strict=True: without it, gpt-oss
+# once returned only one of the three required fields.
+STRUCTURED_OUTPUT = {
+    "ollama": {"method": "json_schema"},
+    "groq": {"method": "json_schema", "strict": True},
+    "gemini": {"method": "json_schema"},
+    "anthropic": {"method": "function_calling"},
 }
 
 
