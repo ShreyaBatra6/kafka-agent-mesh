@@ -68,3 +68,23 @@ class Alert(Event):
     # event so the investigator doesn't have to look it up.
     recent_transactions: list[Transaction]
     created_at: AwareDatetime
+
+
+class Investigation(Event):
+    """The investigator agent's findings. Topic: `investigations`, key: `customer_id`.
+
+    Only risk_score, hypothesis and evidence come from the LLM. IDs,
+    timestamps and provenance are always set by code: a model must never
+    invent fields that deduplication or latency measurement depend on.
+    """
+
+    investigation_id: str  # deterministic: derived from alert_id
+    alert_id: str
+    customer_id: str
+    risk_score: float = Field(ge=0, le=1)
+    hypothesis: str
+    evidence: list[str]
+    tools_used: list[str] = Field(description="tools the agent chose to call, in order")
+    model: str = Field(description="provider/model that produced the findings")
+    alert: Alert  # parent embedded: the policy agent needs no lookups
+    created_at: AwareDatetime
