@@ -1,5 +1,7 @@
 # Kafka Agent Mesh
 
+[![CI](https://github.com/ShreyaBatra6/kafka-agent-mesh/actions/workflows/ci.yml/badge.svg)](https://github.com/ShreyaBatra6/kafka-agent-mesh/actions/workflows/ci.yml)
+
 An event-driven fraud-investigation system: cheap rules screen every card
 payment, and two LangGraph agents investigate and decide on the suspicious
 ones. Every service talks **only through Kafka topics**. Runs entirely free:
